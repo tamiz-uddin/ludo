@@ -6,6 +6,11 @@ export interface Config {
   port: number;
   /** Web origins allowed to connect, or null for only pages served from this address. */
   origins: ReadonlySet<string> | null;
+  /**
+   * Take visitors' addresses from the proxy in front. Without a proxy this must be off, or
+   * anyone could claim any address and get around the limits.
+   */
+  trustProxy: boolean;
   /** Time a person has to roll or move before it is done for them. */
   turnMs: number;
   /** The same, for someone whose connection has dropped. */
@@ -30,6 +35,7 @@ export const DEFAULT_CONFIG: Config = {
   host: undefined,
   port: 3000,
   origins: null,
+  trustProxy: false,
   turnMs: 10_000,
   offlineTurnMs: 5_000,
   lobbyGraceMs: 60_000,
@@ -50,6 +56,12 @@ function number(env: Env, key: string, fallback: number): number {
   return value;
 }
 
+function flag(env: Env, key: string): boolean {
+  const text = env[key] || '0';
+  if (text !== '0' && text !== '1') throw new Error(`${key} must be 0 or 1`);
+  return text === '1';
+}
+
 export function readConfig(env: Env): Config {
   const origins = env.WEB_ORIGINS
     ? // Parsing catches typos, and drops trailing slashes that browsers never send.
@@ -60,6 +72,7 @@ export function readConfig(env: Env): Config {
     host: env.HOST || DEFAULT_CONFIG.host,
     port: number(env, 'PORT', DEFAULT_CONFIG.port),
     origins,
+    trustProxy: flag(env, 'TRUST_PROXY'),
     turnMs: number(env, 'TURN_MS', DEFAULT_CONFIG.turnMs),
     offlineTurnMs: number(env, 'OFFLINE_TURN_MS', DEFAULT_CONFIG.offlineTurnMs),
     quickStartMs: number(env, 'QUICK_START_MS', DEFAULT_CONFIG.quickStartMs),

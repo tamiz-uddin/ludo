@@ -39,6 +39,14 @@ function isAllowedOrigin(req: IncomingMessage, allowed: Config['origins']): bool
   return allowed ? allowed.has(origin) : new URL(origin).host === host;
 }
 
+/** The visitor's address, which the limits go by. */
+function addressOf(req: IncomingMessage, trustProxy: boolean): string {
+  const forwarded = trustProxy ? req.headers['x-forwarded-for'] : undefined;
+  // The proxy adds its entry last. Visitors can write whatever they like before it.
+  const last = forwarded?.toString().split(',').at(-1)?.trim();
+  return last || (req.socket.remoteAddress ?? '');
+}
+
 /** Run online games on an HTTP server that also serves the pages. */
 export function attachGameServer(http: HttpServer, config: Config) {
   const connections = new Map<string, number>();
@@ -56,7 +64,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
     // CORS does not cover WebSockets, so the origin has to be checked here.
     allowRequest: (req, done) => {
       const allowed = isAllowedOrigin(req, config.origins);
-      const count = connections.get(req.socket.remoteAddress ?? '') ?? 0;
+      const count = connections.get(addressOf(req, config.trustProxy)) ?? 0;
       done(null, allowed && count < config.maxConnectionsPerIp);
     },
   });
@@ -74,7 +82,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
   const active = new Map<string, GameSocket>();
 
   io.on('connection', (socket: GameSocket) => {
-    const ip = socket.request.socket.remoteAddress ?? '';
+    const ip = addressOf(socket.request, config.trustProxy);
     connections.set(ip, (connections.get(ip) ?? 0) + 1);
     const limit = new Bucket(30, 20);
     let refused = 0;

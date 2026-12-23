@@ -75,6 +75,32 @@ To play from other devices on your network, run `pnpm build` and `pnpm start`, t
 
 Settings are environment variables, listed in `apps/web/.env.example`.
 
+## Deploying to a server with PM2
+
+`ecosystem.config.cjs` runs the app with PM2, and `deploy/nginx.conf` puts Nginx in front of it for the domain and HTTPS.
+The server needs Git, Node.js 22.18 or newer, pnpm, PM2 and Nginx. In the project folder:
+
+    pnpm install --frozen-lockfile
+    pnpm build
+    pm2 start ecosystem.config.cjs
+    pm2 save
+    pm2 startup      # prints a command to run, so the app returns after a reboot
+
+Then set your domain in a copy of `deploy/nginx.conf`, following the steps at the top of it.
+
+To update:
+
+    git pull
+    pnpm install --frozen-lockfile
+    pnpm build
+    pm2 restart ludo
+
+Restarting ends every online game. Run one copy only, never PM2's cluster mode: each copy would have its own rooms, and
+players would not find each other's. `pm2 logs ludo` shows errors.
+
+The app listens only on the server itself, so visitors must come through Nginx. If another proxy such as Cloudflare sits in
+front of Nginx, set up Nginx's `real_ip` module too, or the limits per visitor will count everyone as a few addresses.
+
 ## Rules
 
 - A six releases a token. A six, a capture or reaching home grants one more roll; these do not stack.

@@ -32,12 +32,15 @@ async function boot(config: Partial<Config> = {}) {
   port = (http.address() as AddressInfo).port;
 }
 
-function open(origin: string | null = `http://127.0.0.1:${port}`): Client {
+function open(
+  origin: string | null = `http://127.0.0.1:${port}`,
+  headers: Record<string, string> = {},
+): Client {
   const client: Client = io(`http://127.0.0.1:${port}`, {
     transports: ['websocket'],
     reconnection: false,
     forceNew: true,
-    ...(origin === null ? {} : { extraHeaders: { origin } }),
+    extraHeaders: { ...headers, ...(origin === null ? {} : { origin }) },
   });
   clients.push(client);
   return client;
@@ -96,6 +99,23 @@ describe('connections', () => {
     const second = open();
     expect(await settled(second)).toBe('connected');
     expect(await settled(open())).toBe('refused');
+  });
+});
+
+describe('visitor addresses', () => {
+  const from = (address: string) => open(undefined, { 'x-forwarded-for': address });
+
+  it('come from the last entry the proxy sends, if there is one', async () => {
+    await boot({ maxConnectionsPerIp: 1, trustProxy: true });
+    expect(await settled(from('198.51.100.1'))).toBe('connected');
+    expect(await settled(from('198.51.100.2'))).toBe('connected');
+    expect(await settled(from('203.0.113.9, 198.51.100.1'))).toBe('refused');
+  });
+
+  it('cannot be faked when there is no proxy', async () => {
+    await boot({ maxConnectionsPerIp: 1 });
+    expect(await settled(from('198.51.100.1'))).toBe('connected');
+    expect(await settled(from('198.51.100.2'))).toBe('refused');
   });
 });
 
@@ -359,5 +379,8 @@ describe('config', () => {
     const { origins } = readConfig({ WEB_ORIGINS: 'https://a.test/, https://b.test' });
     expect([...origins!]).toEqual(['https://a.test', 'https://b.test']);
     expect(() => readConfig({ WEB_ORIGINS: 'not a url' })).toThrow();
+    expect(readConfig({}).trustProxy).toBe(false);
+    expect(readConfig({ TRUST_PROXY: '1' }).trustProxy).toBe(true);
+    expect(() => readConfig({ TRUST_PROXY: 'yes' })).toThrow();
   });
 });
