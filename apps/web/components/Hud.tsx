@@ -27,7 +27,7 @@ function PlayerChip({ color }: { color: Color }) {
         <span className="block truncate font-semibold">{seat === 'person' ? name : label}</span>
         <span className="block text-sm whitespace-nowrap text-muted">
           {seat !== 'person' && `${LEVEL_LABEL[seat]}, `}
-          {home}/4 home
+          {home}/4<span className="sr-only"> home</span>
         </span>
       </span>
     </li>
