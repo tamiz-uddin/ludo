@@ -1,0 +1,18 @@
+import type { Level } from '@ludo/ai';
+import type { Color } from '@ludo/engine';
+
+/** Each colour also has a shape, so the game does not rely on colour alone. */
+export const PLAYER_STYLE: Record<Color, { label: string; hex: string; symbol: string }> = {
+  red: { label: 'Red', hex: '#d8392f', symbol: '●' },
+  green: { label: 'Green', hex: '#1f9d61', symbol: '▲' },
+  yellow: { label: 'Yellow', hex: '#f2b21b', symbol: '■' },
+  blue: { label: 'Blue', hex: '#2b6fd6', symbol: '◆' },
+};
+
+export type Names = Record<Color, string>;
+
+/** Who controls a colour: a person on this device, or a bot of some level. */
+export type Seat = 'person' | Level;
+export type Seats = Partial<Record<Color, Seat>>;
+
+export const LEVEL_LABEL: Record<Level, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };

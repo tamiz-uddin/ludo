@@ -1,0 +1,57 @@
+import { applyMove, applyRoll, createGame } from '@ludo/engine';
+import type { Color, GameState, Rules } from '@ludo/engine';
+
+export type Bot = (state: GameState) => number;
+
+/** Repeatable random numbers (mulberry32), so a match can be replayed. */
+export function seededRandom(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/** Play until someone wins, and return their colour. */
+export function playGame(
+  bots: Partial<Record<Color, Bot>>,
+  seed: number,
+  rules: Partial<Rules> = {},
+): Color {
+  const random = seededRandom(seed);
+  let state = createGame(Object.keys(bots) as Color[], rules);
+  while (state.ranking.length === 0) {
+    state =
+      state.phase === 'roll'
+        ? applyRoll(state, 1 + Math.floor(random() * 6)).state
+        : applyMove(state, bots[state.current]!(state)).state;
+  }
+  return state.ranking[0]!;
+}
+
+/**
+ * Win rate of bot A over bot B. Each seed is played twice with seats swapped, so
+ * neither gains from going first. With four players each bot takes two seats.
+ */
+export function winRate(
+  a: Bot,
+  b: Bot,
+  seeds: { from: number; count: number },
+  players: 2 | 4 = 2,
+  rules: Partial<Rules> = {},
+): number {
+  let wins = 0;
+  for (let seed = seeds.from; seed < seeds.from + seeds.count; seed++) {
+    for (const [first, second] of [[a, b], [b, a]] as const) {
+      const bots =
+        players === 2
+          ? { red: first, yellow: second }
+          : { red: first, green: second, yellow: first, blue: second };
+      const winner = playGame(bots, seed, rules);
+      if (bots[winner as keyof typeof bots] === a) wins++;
+    }
+  }
+  return wins / (seeds.count * 2);
+}

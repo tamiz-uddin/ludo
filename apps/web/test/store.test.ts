@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rollDie } from '../lib/dice.ts';
+import { selectCanAct, useGame } from '../lib/store.ts';
+
+const names = { red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
+const store = () => useGame.getState();
+
+/** Make the next secure random bytes produce these die values. */
+function loadDice(...values: number[]) {
+  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+    (array as unknown as Uint8Array)[0] = values.shift()! - 1;
+    return array;
+  });
+}
+
+function finishAnimation() {
+  const id = store().pending!.id;
+  store().land(id);
+  store().settle(id);
+}
+
+beforeEach(() => store().start({ red: 'person', yellow: 'person' }, names, {}));
+afterEach(() => vi.restoreAllMocks());
+
+describe('turn flow', () => {
+  it('keeps the old state and hides the value until the die lands', () => {
+    loadDice(6);
+    store().roll();
+    expect(store().game!.phase).toBe('roll');
+    expect(store().message).toBe('');
+    store().land(store().pending!.id);
+    expect(store()).toMatchObject({ face: 6, message: 'Ann rolled 6.' });
+    store().settle(store().pending!.id);
+    expect(store().game!.phase).toBe('move');
+  });
+
+  it('ignores input while something is animating', () => {
+    loadDice(6, 5);
+    store().roll();
+    const { pending } = store();
+    store().roll();
+    store().move(0);
+    expect(store().pending).toBe(pending);
+  });
+
+  it('ignores a late callback from an earlier animation or game', () => {
+    loadDice(6, 6);
+    store().roll();
+    const old = store().pending!.id;
+    store().rematch();
+    store().roll();
+    store().land(old);
+    store().settle(old);
+    expect(store().pending).toMatchObject({ landed: false });
+  });
+
+  it('ignores tokens that cannot move', () => {
+    loadDice(6);
+    store().move(0);
+    expect(store().pending).toBeNull();
+    store().roll();
+    finishAnimation();
+    store().move(9);
+    expect(store().pending).toBeNull();
+  });
+
+  it('moves a token and hands over when nothing can move', () => {
+    loadDice(6, 3, 2);
+    store().roll();
+    finishAnimation();
+    store().move(1);
+    finishAnimation();
+    expect(store().game!.tokens.red).toEqual([-1, 0, -1, -1]);
+    store().roll();
+    finishAnimation();
+    store().move(1);
+    finishAnimation();
+    expect(store().game!.current).toBe('yellow');
+    store().roll();
+    finishAnimation();
+    expect(store()).toMatchObject({ message: 'Cat rolled 2. No token can move.' });
+    expect(store().game!.current).toBe('red');
+  });
+});
+
+describe('bots', () => {
+  it('lets only the right kind of player act', () => {
+    store().start({ red: 'easy', yellow: 'person' }, names, {});
+    loadDice(6, 3);
+    store().roll();
+    expect(store().pending).toBeNull();
+    expect(selectCanAct(store())).toBe(false);
+    store().roll('bot');
+    finishAnimation();
+    store().move(0);
+    expect(store().pending).toBeNull();
+    store().move(0, 'bot');
+    finishAnimation();
+    expect(store().game!.tokens.red[0]).toBe(0);
+  });
+
+  it('does not let a bot act for a person', () => {
+    store().roll('bot');
+    expect(store().pending).toBeNull();
+    expect(selectCanAct(store())).toBe(true);
+  });
+
+  it('keeps the same seats for a rematch', () => {
+    store().start({ red: 'person', blue: 'hard' }, names, {});
+    store().rematch();
+    expect(store().seats).toEqual({ red: 'person', blue: 'hard' });
+    expect(store().game!.players).toEqual(['red', 'blue']);
+  });
+});
+
+describe('rollDie', () => {
+  it('redraws bytes that would bias the result', () => {
+    const bytes = [255, 252, 251];
+    vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+      (array as unknown as Uint8Array)[0] = bytes.shift()!;
+      return array;
+    });
+    expect(rollDie()).toBe(6);
+    expect(bytes).toEqual([]);
+  });
+
+  it('produces every face', () => {
+    expect(new Set(Array.from({ length: 500 }, rollDie))).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+  });
+});

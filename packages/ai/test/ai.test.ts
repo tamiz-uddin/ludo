@@ -1,0 +1,58 @@
+import { HOME, applyRoll, createGame } from '@ludo/engine';
+import type { Color, GameState, Rules } from '@ludo/engine';
+import { describe, expect, it } from 'vitest';
+import { LEVELS, chooseMove } from '../src/index.ts';
+import type { Level } from '../src/index.ts';
+import { seededRandom } from '../scripts/play.ts';
+
+const limits = { maxDepth: 1, timeMs: Infinity };
+
+function position(
+  tokens: Partial<Record<Color, number[]>>,
+  die: number,
+  rules: Partial<Rules> = {},
+): GameState {
+  const game = createGame(['red', 'yellow'], rules);
+  return applyRoll({ ...game, tokens: { ...game.tokens, ...tokens } }, die).state;
+}
+
+const bot = (level: Level, seed = 1) => {
+  const random = seededRandom(seed);
+  return (state: GameState) => chooseMove(state, level, { random, limits });
+};
+
+describe.each(['medium', 'hard'] as const)('%s bot', (level) => {
+  const choose = bot(level);
+
+  it('takes a capture over an ordinary move', () => {
+    // Yellow 29 is ring 3, two ahead of red's first token.
+    expect(choose(position({ red: [1, 20, -1, -1], yellow: [29, -1, -1, -1] }, 2))).toBe(0);
+  });
+
+  it('brings out a new token on a six', () => {
+    expect(choose(position({ red: [15, -1, -1, -1] }, 6))).not.toBe(0);
+  });
+
+  it('wins when it can', () => {
+    expect(choose(position({ red: [HOME, HOME, HOME, 53] }, 3))).toBe(3);
+  });
+});
+
+describe('hard bot', () => {
+  it('returns a legal move when it has no time to think', () => {
+    const state = position({ red: [1, 20, 30, -1], yellow: [29, 5, 40, -1] }, 2);
+    const token = chooseMove(state, 'hard', { limits: { maxDepth: 50, timeMs: 0 } });
+    expect([0, 1, 2]).toContain(token);
+  });
+
+  it('keeps to its time limit', () => {
+    const state = position({ red: [1, 20, 30, -1], yellow: [29, 5, 40, -1] }, 2);
+    const started = performance.now();
+    chooseMove(state, 'hard', { limits: { maxDepth: 50, timeMs: 100 } });
+    expect(performance.now() - started).toBeLessThan(400);
+  });
+});
+
+it.each(LEVELS)('%s bot refuses a state with nothing to choose', (level) => {
+  expect(() => chooseMove(createGame(['red', 'yellow']), level)).toThrow();
+});

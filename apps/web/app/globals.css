@@ -1,0 +1,32 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-table: #12312e;
+  --color-panel: #0c2321;
+  --color-line: #2c524d;
+  --color-cream: #f6ecd6;
+  --color-muted: #a9c0b8;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-table);
+  color: var(--color-cream);
+}
+
+button {
+  cursor: pointer;
+}
+
+button[aria-disabled='true'] {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-cream);
+  outline-offset: 2px;
+}

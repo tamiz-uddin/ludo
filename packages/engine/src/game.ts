@@ -1,0 +1,155 @@
+import {
+  COLORS,
+  HOME,
+  LAST_RING_PROGRESS,
+  SAFE_SQUARES,
+  TOKENS_PER_PLAYER,
+  YARD,
+  ringIndex,
+} from './board.ts';
+import type { Color } from './board.ts';
+import { DEFAULT_RULES, RuleError } from './types.ts';
+import type { GameEvent, GameState, Move, Result, Rules, TokenRef } from './types.ts';
+
+export function createGame(colors: readonly Color[], rules: Partial<Rules> = {}): GameState {
+  const players = COLORS.filter((c) => colors.includes(c));
+  if (players.length !== colors.length || players.length < 2) {
+    throw new RuleError('INVALID_PLAYERS', 'A game needs 2 to 4 different colours');
+  }
+  const yard = (c: Color) =>
+    players.includes(c) ? Array<number>(TOKENS_PER_PLAYER).fill(YARD) : [];
+  return {
+    rules: { ...DEFAULT_RULES, ...rules },
+    players,
+    tokens: { red: yard('red'), green: yard('green'), yellow: yard('yellow'), blue: yard('blue') },
+    current: players[0]!,
+    phase: 'roll',
+    die: null,
+    consecutiveSixes: 0,
+    ranking: [],
+  };
+}
+
+/** Opponent tokens standing on a ring square. */
+function opponentsAt(state: GameState, color: Color, square: number): TokenRef[] {
+  const found: TokenRef[] = [];
+  for (const other of state.players) {
+    if (other === color) continue;
+    state.tokens[other].forEach((progress, token) => {
+      if (ringIndex(other, progress) === square) found.push({ color: other, token });
+    });
+  }
+  return found;
+}
+
+/** Only one colour can occupy an unsafe square, so two opponents there are a block. */
+function isBlocked(state: GameState, color: Color, from: number, to: number): boolean {
+  for (let p = from + 1; p <= Math.min(to, LAST_RING_PROGRESS); p++) {
+    const square = ringIndex(color, p)!;
+    if (!SAFE_SQUARES.has(square) && opponentsAt(state, color, square).length >= 2) return true;
+  }
+  return false;
+}
+
+/** Moves available for the pending roll. Empty outside the 'move' phase. */
+export function legalMoves(state: GameState): Move[] {
+  const { die, current: color } = state;
+  if (state.phase !== 'move' || die === null) return [];
+
+  const moves: Move[] = [];
+  state.tokens[color].forEach((from, token) => {
+    if (from === YARD && die !== 6) return;
+    const to = from === YARD ? 0 : from + die;
+    if (to > HOME) return;
+    if (state.rules.blocks && isBlocked(state, color, from, to)) return;
+
+    const square = ringIndex(color, to);
+    const captures =
+      square === null || SAFE_SQUARES.has(square) ? [] : opponentsAt(state, color, square);
+    moves.push({ color, token, from, to, captures });
+  });
+  return moves;
+}
+
+function passTurn(state: GameState): Result {
+  const { players, ranking } = state;
+  let i = players.indexOf(state.current);
+  do i = (i + 1) % players.length;
+  while (ranking.includes(players[i]!));
+  const current = players[i]!;
+  return {
+    state: { ...state, current, phase: 'roll', die: null, consecutiveSixes: 0 },
+    events: [{ type: 'turn', color: current, bonus: false }],
+  };
+}
+
+function rollAgain(state: GameState): Result {
+  return {
+    state: { ...state, phase: 'roll', die: null },
+    events: [{ type: 'turn', color: state.current, bonus: true }],
+  };
+}
+
+/** Prepend events to a result. */
+function after(events: readonly GameEvent[], result: Result): Result {
+  return { state: result.state, events: [...events, ...result.events] };
+}
+
+/**
+ * Apply a die value for the current player. The caller supplies the value, so
+ * online games can roll on the server with a secure source.
+ */
+export function applyRoll(state: GameState, value: number): Result {
+  if (state.phase !== 'roll') throw new RuleError('WRONG_PHASE', 'It is not time to roll');
+  if (!Number.isInteger(value) || value < 1 || value > 6) {
+    throw new RuleError('INVALID_DIE', 'A die value must be a whole number from 1 to 6');
+  }
+
+  const color = state.current;
+  const events: GameEvent[] = [{ type: 'rolled', color, value }];
+  const consecutiveSixes = value === 6 ? state.consecutiveSixes + 1 : 0;
+
+  if (state.rules.threeSixesForfeit && consecutiveSixes === 3) {
+    events.push({ type: 'forfeited', color });
+    return after(events, passTurn(state));
+  }
+
+  const rolled: GameState = { ...state, phase: 'move', die: value, consecutiveSixes };
+  if (legalMoves(rolled).length > 0) return { state: rolled, events };
+
+  events.push({ type: 'noMove', color });
+  return after(events, value === 6 ? rollAgain(rolled) : passTurn(rolled));
+}
+
+/** Play the pending roll with one of the current player's tokens (0 to 3). */
+export function applyMove(state: GameState, token: number): Result {
+  if (state.phase !== 'move') throw new RuleError('WRONG_PHASE', 'There is no roll to play');
+  const move = legalMoves(state).find((m) => m.token === token);
+  if (!move) throw new RuleError('ILLEGAL_MOVE', 'That token cannot move');
+
+  const { rules, players, current: color } = state;
+  const tokens: Record<Color, readonly number[]> = { ...state.tokens };
+  tokens[color] = tokens[color].with(token, move.to);
+  for (const hit of move.captures) tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);
+
+  const events: GameEvent[] = [{ type: 'moved', move }];
+  const moved: GameState = { ...state, tokens };
+
+  if (tokens[color].every((p) => p === HOME)) {
+    let ranking = [...state.ranking, color];
+    events.push({ type: 'finished', color, place: ranking.length });
+    const remaining = players.filter((c) => !ranking.includes(c));
+    if (rules.playForPlaces && remaining.length > 1) {
+      return after(events, passTurn({ ...moved, ranking }));
+    }
+    if (rules.playForPlaces) ranking = [...ranking, ...remaining];
+    events.push({ type: 'gameOver', ranking });
+    return { state: { ...moved, ranking, phase: 'over', die: null }, events };
+  }
+
+  const bonus =
+    state.die === 6 ||
+    (rules.bonusOnCapture && move.captures.length > 0) ||
+    (rules.bonusOnHome && move.to === HOME);
+  return after(events, bonus ? rollAgain(moved) : passTurn(moved));
+}

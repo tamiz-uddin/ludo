@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import { RuleError, applyMove, applyRoll, createGame, legalMoves, ringIndex } from '../src/index.ts';
+import type { GameState, RuleErrorCode } from '../src/index.ts';
+import { setup } from './helpers.ts';
+
+const roll = (state: GameState, value: number) => applyRoll(state, value).state;
+const play = (state: GameState, value: number, token: number) =>
+  applyMove(roll(state, value), token).state;
+const movable = (state: GameState, value: number) =>
+  legalMoves(roll(state, value)).map((m) => m.token);
+
+function expectError(code: RuleErrorCode, run: () => unknown) {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(RuleError);
+    expect((error as RuleError).code).toBe(code);
+    return;
+  }
+  throw new Error(`Expected ${code}`);
+}
+
+describe('setup', () => {
+  it('puts players in clockwise order with all tokens in the yard', () => {
+    const game = createGame(['blue', 'red', 'green']);
+    expect(game.players).toEqual(['red', 'green', 'blue']);
+    expect(game.tokens.red).toEqual([-1, -1, -1, -1]);
+    expect(game.tokens.yellow).toEqual([]);
+    expect(game.phase).toBe('roll');
+  });
+
+  it('rejects too few or repeated colours', () => {
+    expectError('INVALID_PLAYERS', () => createGame(['red']));
+    expectError('INVALID_PLAYERS', () => createGame(['red', 'red']));
+  });
+
+  it('wraps each path around the ring', () => {
+    expect(ringIndex('red', 50)).toBe(50);
+    expect(ringIndex('blue', 0)).toBe(39);
+    expect(ringIndex('blue', 13)).toBe(0);
+    expect(ringIndex('blue', 51)).toBeNull();
+    expect(ringIndex('red', -1)).toBeNull();
+  });
+});
+
+describe('leaving the yard', () => {
+  it('passes the turn when nothing can move', () => {
+    const result = applyRoll(createGame(['red', 'yellow']), 5);
+    expect(result.events.map((e) => e.type)).toEqual(['rolled', 'noMove', 'turn']);
+    expect(result.state.current).toBe('yellow');
+  });
+
+  it('releases a token on a six and rolls again', () => {
+    const state = play(createGame(['red', 'yellow']), 6, 2);
+    expect(state.tokens.red).toEqual([-1, -1, 0, -1]);
+    expect(state).toMatchObject({ current: 'red', phase: 'roll' });
+  });
+});
+
+describe('sixes', () => {
+  it('forfeits the turn on the third in a row, keeping earlier moves', () => {
+    let state = setup({ red: [0, -1, -1, -1] });
+    state = play(state, 6, 0);
+    state = play(state, 6, 0);
+    const result = applyRoll(state, 6);
+    expect(result.events.map((e) => e.type)).toEqual(['rolled', 'forfeited', 'turn']);
+    expect(result.state).toMatchObject({ current: 'yellow', consecutiveSixes: 0 });
+    expect(result.state.tokens.red[0]).toBe(12);
+  });
+
+  it('resets the count after another value', () => {
+    // 6, 6, then a 2 that captures (yellow 40 is ring 14), then a third six.
+    let state = setup({ red: [0, -1, -1, -1], yellow: [40, -1, -1, -1] });
+    state = play(play(state, 6, 0), 6, 0);
+    state = play(state, 2, 0);
+    expect(state).toMatchObject({ current: 'red', consecutiveSixes: 0 });
+    expect(roll(state, 6).phase).toBe('move');
+  });
+
+  it('rolls again even when a six cannot be played', () => {
+    const state = roll(setup({ red: [55, 56, 56, 56] }), 6);
+    expect(state).toMatchObject({ current: 'red', phase: 'roll', consecutiveSixes: 1 });
+  });
+
+  it('can be allowed without limit', () => {
+    let state = setup({ red: [0, -1, -1, -1] }, { rules: { threeSixesForfeit: false } });
+    state = play(play(state, 6, 0), 6, 0);
+    expect(roll(state, 6)).toMatchObject({ current: 'red', phase: 'move' });
+  });
+});
+
+describe('captures', () => {
+  it('sends an opponent to the yard and rolls again', () => {
+    // Yellow progress 29 is ring (26 + 29) % 52 = 3.
+    const result = applyMove(roll(setup({ red: [1, -1, -1, -1], yellow: [29, 5, -1, -1] }), 2), 0);
+    expect(result.state.tokens.yellow).toEqual([-1, 5, -1, -1]);
+    expect(result.state.current).toBe('red');
+    expect(result.events[0]).toMatchObject({
+      type: 'moved',
+      move: { captures: [{ color: 'yellow', token: 0 }] },
+    });
+  });
+
+  it('captures a whole stack when blocks are off', () => {
+    const state = play(setup({ red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }), 2, 0);
+    expect(state.tokens.yellow).toEqual([-1, -1, -1, -1]);
+  });
+
+  it('does not capture on a safe square', () => {
+    // Yellow progress 34 is ring 8, a star.
+    const state = play(setup({ red: [6, -1, -1, -1], yellow: [34, -1, -1, -1] }), 2, 0);
+    expect(state.tokens.yellow[0]).toBe(34);
+    expect(state.tokens.red[0]).toBe(8);
+    expect(state.current).toBe('yellow');
+  });
+
+  it('never reaches into a home column', () => {
+    const state = play(setup({ red: [50, -1, -1, -1], yellow: [51, -1, -1, -1] }), 1, 0);
+    expect(state.tokens.yellow[0]).toBe(51);
+  });
+
+  it('gives no extra roll when that bonus is off', () => {
+    const start = setup(
+      { red: [1, -1, -1, -1], yellow: [29, -1, -1, -1] },
+      { rules: { bonusOnCapture: false } },
+    );
+    expect(play(start, 2, 0).current).toBe('yellow');
+  });
+});
+
+describe('blocks', () => {
+  const tokens = { red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }; // Block on ring 3.
+
+  it('stops opponents landing or passing, but not stopping short', () => {
+    const state = setup(tokens, { rules: { blocks: true } });
+    expect(movable(state, 1)).toEqual([0]);
+    expect(movable(state, 2)).toEqual([]);
+    expect(movable(state, 4)).toEqual([]);
+  });
+
+  it('does not stop the colour that made it', () => {
+    const state = setup(
+      { red: [1, 3, 3, -1] },
+      { rules: { blocks: true } },
+    );
+    expect(movable(state, 4)).toContain(0);
+  });
+
+  it('has no effect on safe squares', () => {
+    const state = setup(
+      { red: [6, -1, -1, -1], yellow: [34, 34, -1, -1] },
+      { rules: { blocks: true } },
+    );
+    expect(movable(state, 2)).toEqual([0]);
+    expect(movable(state, 3)).toEqual([0]);
+  });
+});
+
+describe('home', () => {
+  it('needs an exact roll', () => {
+    const state = setup({ red: [53, -1, -1, -1] });
+    expect(movable(state, 4)).toEqual([]);
+    expect(movable(state, 3)).toEqual([0]);
+  });
+
+  it('grants another roll, unless that bonus is off', () => {
+    expect(play(setup({ red: [53, 4, -1, -1] }), 3, 0).current).toBe('red');
+    const off = setup({ red: [53, 4, -1, -1] }, { rules: { bonusOnHome: false } });
+    expect(play(off, 3, 0).current).toBe('yellow');
+  });
+});
+
+describe('finishing', () => {
+  it('ranks both players when a two-player game ends', () => {
+    const result = applyMove(roll(setup({ red: [53, 56, 56, 56] }), 3), 0);
+    expect(result.state).toMatchObject({ phase: 'over', die: null, ranking: ['red', 'yellow'] });
+    expect(result.events.map((e) => e.type)).toEqual(['moved', 'finished', 'gameOver']);
+  });
+
+  it('plays on for places and skips finished players', () => {
+    let state = setup({ red: [53, 56, 56, 56] }, { players: ['red', 'green', 'yellow'] });
+    state = play(state, 3, 0);
+    expect(state).toMatchObject({ phase: 'roll', current: 'green', ranking: ['red'] });
+    state = roll(roll(state, 1), 1);
+    expect(state.current).toBe('green');
+  });
+
+  it('can stop at the first winner', () => {
+    const start = setup(
+      { red: [53, 56, 56, 56] },
+      { players: ['red', 'green', 'yellow'], rules: { playForPlaces: false } },
+    );
+    expect(play(start, 3, 0)).toMatchObject({ phase: 'over', ranking: ['red'] });
+  });
+});
+
+describe('invalid requests', () => {
+  it('rejects actions in the wrong phase', () => {
+    const game = createGame(['red', 'yellow']);
+    expectError('WRONG_PHASE', () => applyMove(game, 0));
+    expectError('WRONG_PHASE', () => applyRoll(roll(game, 6), 6));
+    const over = play(setup({ red: [53, 56, 56, 56] }), 3, 0);
+    expectError('WRONG_PHASE', () => applyRoll(over, 1));
+  });
+
+  it('rejects impossible dice', () => {
+    for (const value of [0, 7, 2.5, Number.NaN]) {
+      expectError('INVALID_DIE', () => applyRoll(createGame(['red', 'yellow']), value));
+    }
+  });
+
+  it('rejects tokens that cannot move', () => {
+    const state = roll(setup({ red: [4, -1, -1, -1] }), 3);
+    for (const token of [1, 4, -1, 0.5]) expectError('ILLEGAL_MOVE', () => applyMove(state, token));
+  });
+});

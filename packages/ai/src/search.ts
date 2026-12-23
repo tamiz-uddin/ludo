@@ -1,0 +1,67 @@
+import { COLORS, applyMove, applyRoll, legalMoves } from '@ludo/engine';
+import type { GameState, Move } from '@ludo/engine';
+import { evaluate } from './evaluate.ts';
+import type { Scores, Weights } from './evaluate.ts';
+
+export interface SearchLimits {
+  /** Most future rolls to look ahead. */
+  maxDepth: number;
+  /** Stop after this long and use the deepest finished search. */
+  timeMs: number;
+}
+
+class OutOfTime extends Error {}
+
+/** Tokens on the same square have the same moves, so keep one of each. */
+export function distinctMoves(state: GameState): Move[] {
+  const seen = new Set<number>();
+  return legalMoves(state).filter((m) => !seen.has(m.from) && seen.add(m.from));
+}
+
+/**
+ * Expectiminimax: average over the six dice results, and let whoever is moving
+ * pick what is best for them. With 3 or 4 players this is the max-n variant.
+ */
+export function search(state: GameState, weights: Weights, limits: SearchLimits): number {
+  const moves = distinctMoves(state);
+  if (moves.length === 1) return moves[0]!.token;
+
+  const deadline = performance.now() + limits.timeMs;
+  let visits = 0;
+
+  function afterRoll(position: GameState, depth: number): Scores {
+    if (depth === 0 || position.phase === 'over') return evaluate(position, weights);
+    if ((++visits & 63) === 0 && performance.now() > deadline) throw new OutOfTime();
+    const total: Scores = [0, 0, 0, 0];
+    for (let die = 1; die <= 6; die++) {
+      const rolled = applyRoll(position, die).state;
+      const scores =
+        rolled.phase === 'move' ? bestReply(rolled, depth - 1) : afterRoll(rolled, depth - 1);
+      for (let i = 0; i < 4; i++) total[i]! += scores[i]! / 6;
+    }
+    return total;
+  }
+
+  function bestReply(position: GameState, depth: number): Scores {
+    const me = COLORS.indexOf(position.current);
+    let best: Scores | null = null;
+    for (const move of distinctMoves(position)) {
+      const scores = afterRoll(applyMove(position, move.token).state, depth);
+      if (best === null || scores[me]! > best[me]!) best = scores;
+    }
+    return best!;
+  }
+
+  const me = COLORS.indexOf(state.current);
+  const after = moves.map((m) => applyMove(state, m.token).state);
+  let choice = moves[0]!.token;
+  try {
+    for (let depth = 0; depth <= limits.maxDepth; depth++) {
+      const scores = after.map((position) => afterRoll(position, depth)[me]!);
+      choice = moves[scores.indexOf(Math.max(...scores))]!.token;
+    }
+  } catch (error) {
+    if (!(error instanceof OutOfTime)) throw error;
+  }
+  return choice;
+}
