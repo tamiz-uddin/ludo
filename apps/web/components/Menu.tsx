@@ -17,7 +17,7 @@ function Leave() {
   const online = useGame((s) => s.remote !== null);
   const [asking, setAsking] = useState(false);
   const leave = online ? useOnline.getState().leave : useGame.getState().leave;
-  const style = 'w-full rounded-lg border border-line px-3 py-2.5 font-semibold';
+  const style = 'key-quiet w-full px-3 py-2.5';
   if (!asking) {
     return (
       <button type="button" className={style} onClick={() => setAsking(true)}>
@@ -70,17 +70,17 @@ export function Menu() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="min-h-11 rounded-lg bg-panel px-3 text-sm font-semibold"
+        className="surface min-h-11 rounded-xl px-4 text-sm font-semibold transition-transform active:scale-95"
       >
         Menu
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-20 mt-2 w-60 space-y-3 rounded-xl border border-line bg-panel p-4">
+        <div className="surface absolute top-full right-0 z-20 mt-2 w-64 origin-top-right animate-unfold space-y-3 rounded-2xl p-4">
           <label className="flex items-center justify-between py-1">
             Sound
             <input
               type="checkbox"
-              className="size-5 accent-cream"
+              className="switch"
               checked={sound}
               onChange={(e) => {
                 changeSettings({ sound: e.target.checked });
@@ -93,7 +93,7 @@ export function Menu() {
             <select
               value={graphics}
               onChange={(e) => changeSettings({ graphics: e.target.value as Graphics })}
-              className="rounded-md bg-table px-2 py-2"
+              className="field px-3 py-2"
             >
               {GRAPHICS.map((value) => (
                 <option key={value} value={value}>

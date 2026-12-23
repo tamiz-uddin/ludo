@@ -17,14 +17,14 @@ export function RulesFields({
     <fieldset>
       <legend className="mb-2 font-semibold">Rules</legend>
       {OPTIONS.map(({ key, label }) => (
-        <label key={key} className="flex items-center gap-3 py-1.5">
+        <label key={key} className="flex cursor-pointer items-center justify-between gap-3 py-1.5">
+          {label}
           <input
             type="checkbox"
-            className="size-5 accent-cream"
+            className="switch"
             checked={rules[key]}
             onChange={(e) => onChange({ ...rules, [key]: e.target.checked })}
           />
-          {label}
         </label>
       ))}
     </fieldset>

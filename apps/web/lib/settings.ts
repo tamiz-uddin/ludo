@@ -14,7 +14,7 @@ const KEY = 'ludo.settings';
 /** Below this many frames a second, movement looks rough. */
 const ROUGH_FPS = 35;
 /** Slower than this means the tab was hidden or stalled, not that drawing is slow. */
-const STALLED_FPS = 3;
+const STALLED_FPS = 1;
 
 export const useSettings = create<Settings>(() => ({ sound: true, graphics: 'auto', slow: false }));
 
@@ -46,11 +46,11 @@ export function changeSettings(change: Partial<Pick<Settings, 'sound' | 'graphic
   }
 }
 
-let roughRolls = 0;
+let roughStretches = 0;
 
-/** Report how smoothly one roll was drawn. Two rough ones in a row lower the quality. */
+/** Report how smoothly one stretch was drawn. Two rough ones in a row lower the quality. */
 export function reportFps(fps: number) {
   if (fps < STALLED_FPS) return;
-  roughRolls = fps < ROUGH_FPS ? roughRolls + 1 : 0;
-  if (roughRolls >= 2) useSettings.setState({ slow: true });
+  roughStretches = fps < ROUGH_FPS ? roughStretches + 1 : 0;
+  if (roughStretches >= 2) useSettings.setState({ slow: true });
 }

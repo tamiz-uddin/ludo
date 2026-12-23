@@ -71,7 +71,7 @@ export function play(sound: Sound) {
   switch (sound) {
     case 'roll':
       // Timed to the bounces of the die.
-      [0.18, 0.54, 0.86].forEach((at, i) =>
+      [0.4, 0.65, 0.81].forEach((at, i) =>
         knock(ctx, 1500 - i * 250, { at, length: 0.07, volume: 0.9 - i * 0.2 }),
       );
       break;

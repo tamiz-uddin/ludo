@@ -9,22 +9,198 @@
   --color-line: #2c524d;
   --color-cream: #f6ecd6;
   --color-muted: #a9c0b8;
+  --color-brass: #e0b45f;
+
+  --ease-spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+  --ease-glide: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-rise: rise 0.5s var(--ease-glide) both;
+  --animate-pop: pop 0.4s var(--ease-spring) both;
+  --animate-unfold: unfold 0.2s var(--ease-glide) both;
+  --animate-fade: fade 0.4s ease-out both;
+  --animate-deal: deal 0.65s var(--ease-spring) both;
+  --animate-wait: wait 1.8s ease-in-out infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+  }
+  @keyframes unfold {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.96);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes deal {
+    from {
+      opacity: 0;
+      transform: translateY(-46px) rotate(-24deg);
+    }
+  }
+  @keyframes wait {
+    50% {
+      opacity: 0.45;
+    }
+  }
 }
 
-html,
-body {
+html {
   height: 100%;
+  background: #081a19;
 }
 
 body {
-  background: var(--color-table);
+  min-height: 100%;
   color: var(--color-cream);
+}
+
+/* Lamplight on the table. Fixed, so it stays put while a menu scrolls. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(110% 85% at 50% 32%, #23584f 0%, #143a36 42%, #081a19 100%);
+}
+
+/* A raised panel, lit from above. */
+@utility surface {
+  background: linear-gradient(180deg, #16403b, #0b2523);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.09),
+    inset 0 0 0 1px rgb(255 255 255 / 0.05),
+    0 10px 26px -12px rgb(0 0 0 / 0.65);
+}
+
+/* The main action: an ivory key that presses down. */
+@utility key {
+  background: linear-gradient(180deg, #fffaf0, #ecd9ae);
+  color: var(--color-panel);
+  font-weight: 700;
+  border-radius: 0.75rem;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 0 #a98445,
+    0 12px 22px -8px rgb(0 0 0 / 0.6);
+  transition:
+    transform 0.14s var(--ease-glide),
+    box-shadow 0.14s var(--ease-glide),
+    filter 0.14s;
+  &:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+  &:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 1px 0 #ffffff,
+      0 1px 0 #a98445,
+      0 5px 10px -6px rgb(0 0 0 / 0.6);
+  }
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+/* A quieter action. */
+@utility key-quiet {
+  border-radius: 0.75rem;
+  font-weight: 700;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(246 236 214 / 0.28);
+  transition:
+    transform 0.14s var(--ease-glide),
+    background-color 0.14s;
+  &:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.11);
+  }
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+/* Text boxes and pickers, set into the surface. */
+@utility field {
+  background-color: rgb(4 18 17 / 0.6);
+  border-radius: 0.6rem;
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.5),
+    inset 0 0 0 1px rgb(255 255 255 / 0.09);
+  transition: box-shadow 0.15s;
+  &:hover:not(:disabled) {
+    box-shadow:
+      inset 0 1px 3px rgb(0 0 0 / 0.5),
+      inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  }
+}
+
+select.field {
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23a9c0b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 0.7rem;
+}
+
+select.field option {
+  background: var(--color-panel);
+}
+
+/* A checkbox drawn as a sliding switch. */
+@utility switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.6rem;
+  border-radius: 1rem;
+  cursor: pointer;
+  background: rgb(4 18 17 / 0.7);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+  transition: background-color 0.2s;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0.2rem;
+    left: 0.2rem;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 50%;
+    background: var(--color-muted);
+    transition:
+      transform 0.25s var(--ease-spring),
+      background-color 0.2s;
+  }
+  &:checked {
+    background: var(--color-brass);
+  }
+  &:checked::after {
+    transform: translateX(1.15rem);
+    background: var(--color-panel);
+  }
 }
 
 button {
   cursor: pointer;
 }
 
+button:disabled,
 button[aria-disabled='true'] {
   cursor: default;
 }
@@ -32,4 +208,13 @@ button[aria-disabled='true'] {
 :focus-visible {
   outline: 3px solid var(--color-cream);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -8,7 +8,7 @@ import type { FormEvent } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { RulesFields } from './RulesFields.tsx';
 
-const FIELD = 'w-full rounded-md border border-line bg-panel px-3 py-2.5 placeholder:text-muted';
+const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
 
 export function OnlineForm({ invite }: { invite: string }) {
   const busy = useOnline((s) => s.busy);
@@ -49,11 +49,11 @@ export function OnlineForm({ invite }: { invite: string }) {
             type="button"
             disabled={!named || busy}
             onClick={() => void quick(name)}
-            className="w-full rounded-lg bg-cream py-3.5 text-lg font-bold text-panel disabled:opacity-40"
+            className="key w-full py-3.5 text-lg"
           >
             Quick match
           </button>
-          <p className="mt-1.5 text-sm text-muted">Play whoever else is online now.</p>
+          <p className="mt-3 text-sm text-muted">Play whoever else is online now.</p>
         </div>
       )}
 
@@ -76,7 +76,7 @@ export function OnlineForm({ invite }: { invite: string }) {
           <button
             type="submit"
             disabled={!named || !code.trim() || busy}
-            className="shrink-0 rounded-lg border-2 border-cream px-5 font-bold disabled:opacity-40"
+            className="key-quiet shrink-0 px-5"
           >
             Join room
           </button>
@@ -90,7 +90,7 @@ export function OnlineForm({ invite }: { invite: string }) {
             type="button"
             disabled={!named || busy}
             onClick={() => void create(name, rules)}
-            className="w-full rounded-lg border-2 border-cream py-3 text-lg font-bold disabled:opacity-40"
+            className="key-quiet w-full py-3 text-lg"
           >
             Create a room
           </button>

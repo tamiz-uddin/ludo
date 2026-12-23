@@ -8,6 +8,7 @@ import type { FormEvent } from 'react';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import type { Names, Seat, Seats } from '../lib/players.ts';
 import { useGame } from '../lib/store.ts';
+import { Badge } from './Badge.tsx';
 import { RulesFields } from './RulesFields.tsx';
 
 export function SetupForm() {
@@ -46,16 +47,15 @@ export function SetupForm() {
         <legend className="mb-3 font-semibold">Players</legend>
         <div className="space-y-2">
           {COLORS.map((color) => {
-            const { label, hex, symbol } = PLAYER_STYLE[color];
+            const { label } = PLAYER_STYLE[color];
+            const playing = seats[color] !== 'none';
             return (
               <div
                 key={color}
-                className="flex items-center gap-2 rounded-lg border border-line bg-panel p-2 pl-3"
+                className={`flex items-center gap-2 py-1 transition-opacity duration-300 ${playing ? '' : 'opacity-60'}`}
               >
-                <span className="flex w-20 shrink-0 items-center gap-2">
-                  <span aria-hidden style={{ color: hex }}>
-                    {symbol}
-                  </span>
+                <span className="flex w-23 shrink-0 items-center gap-2.5 font-semibold">
+                  <Badge color={color} />
                   {label}
                 </span>
                 <select
@@ -64,7 +64,7 @@ export function SetupForm() {
                   onChange={(e) =>
                     setSeats({ ...seats, [color]: e.target.value as Seat | 'none' })
                   }
-                  className="w-32 shrink-0 rounded-md bg-table px-2 py-2.5"
+                  className={`field min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 shrink-0' : 'flex-1'}`}
                 >
                   <option value="none">Not playing</option>
                   <option value="person">Person</option>
@@ -75,16 +75,16 @@ export function SetupForm() {
                   ))}
                 </select>
                 {seats[color] === 'person' && (
-                <input
-                  type="text"
-                  aria-label={`Name for ${label}`}
-                  placeholder="Name"
-                  maxLength={16}
-                  autoComplete="off"
-                  value={names[color]}
-                  onChange={(e) => setNames({ ...names, [color]: e.target.value })}
-                  className="w-full min-w-0 flex-1 rounded-md bg-table px-3 py-2 placeholder:text-muted"
-                />
+                  <input
+                    type="text"
+                    aria-label={`Name for ${label}`}
+                    placeholder="Name"
+                    maxLength={16}
+                    autoComplete="off"
+                    value={names[color]}
+                    onChange={(e) => setNames({ ...names, [color]: e.target.value })}
+                    className="field w-full min-w-0 flex-1 animate-fade px-3 py-2.5 placeholder:text-muted"
+                  />
                 )}
               </div>
             );
@@ -98,7 +98,7 @@ export function SetupForm() {
         <button
           type="submit"
           disabled={!ready}
-          className="w-full rounded-lg bg-cream py-3.5 text-lg font-bold text-panel disabled:opacity-40"
+          className="key w-full py-3.5 text-lg"
         >
           Start game
         </button>

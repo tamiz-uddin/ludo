@@ -1,7 +1,7 @@
 import { COLORS, HOME, ringIndex } from '@ludo/engine';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RING, dieSpot, placements, route, spot, yardCentre } from '../lib/layout.ts';
+import { RING, placements, route, spot, yardCentre } from '../lib/layout.ts';
 import type { Point } from '../lib/layout.ts';
 import { createGame } from '@ludo/engine';
 
@@ -45,13 +45,10 @@ describe('board layout', () => {
     }
   });
 
-  it('rests the die in its own yard, clear of the tokens', () => {
+  it('leaves room for the die between the tokens in a yard', () => {
     for (const color of COLORS) {
-      const at = dieSpot(color);
-      const [x, z] = yardCentre(color);
-      expect(Math.max(Math.abs(at[0] - x), Math.abs(at[1] - z))).toBeLessThan(2.5);
       for (let token = 0; token < 4; token++) {
-        expect(distance(at, spot(color, token, -1))).toBeGreaterThan(1.2);
+        expect(distance(yardCentre(color), spot(color, token, -1))).toBeGreaterThan(1.2);
       }
     }
   });

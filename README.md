@@ -25,15 +25,19 @@ The browser tests build into `.next-e2e`, so they do not disturb a server you ha
 
 In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard, `R` rolls and `1` to `4`
 move a token, or `Tab` shows the same choices as buttons. When only one token can move,
-it moves by itself. Drag to turn the board and pinch or scroll to zoom. The menu has sound and graphics settings.
-Automatic graphics switches to the fastest setting if two dice rolls in a row run below 35 frames a second.
+it moves by itself. Drag the board to turn it, pull it up or down from
+the top or bottom to tilt it, and pinch or scroll to zoom. The menu has sound and graphics settings.
+Automatic graphics switches to the fastest setting when the opening sweep or two dice rolls in a row run below 35 frames a second.
+
+The fastest setting drops shadows, reflections and most particles. Players whose device asks for reduced motion
+get no animations at all.
 
 A local game survives a refresh, but not closing the tab.
 
 ## Board photos
 
 The four yards show `apps/web/public/board/{red,green,yellow,blue}.webp`. To change one, replace the file
-with another square picture, about 640 pixels wide. Tokens rest in the corners and the die at the bottom.
+with another square picture, about 640 pixels wide. Tokens rest in the corners and the die in the middle.
 If a file is missing, its yard is plain.
 
 ## Online play

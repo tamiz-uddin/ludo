@@ -4,12 +4,13 @@ export const FOV = 38;
 /** Nearly overhead, so the printed board reads clearly but still looks solid. */
 export const START_DIRECTION = new Vector3(0, 1, 0.3).normalize();
 
-const HALF_BOARD = 8;
+/** Half the width of the board and its frame. */
+const HALF_BOARD = 8.65;
 /** Share of the screen the board may fill. */
 const FILL = 0.96;
 /** What must stay on screen: the board's corners, with headroom for tokens. */
 const EXTENT = [-HALF_BOARD, HALF_BOARD].flatMap((x) =>
-  [-HALF_BOARD, HALF_BOARD].flatMap((z) => [new Vector3(x, -0.3, z), new Vector3(x, 1, z)]),
+  [-HALF_BOARD, HALF_BOARD].flatMap((z) => [new Vector3(x, -0.6, z), new Vector3(x, 1, z)]),
 );
 
 export interface View {
@@ -48,4 +49,48 @@ export function fitView(direction: Vector3, aspect: number): View {
     distance *= Math.max(rightmost - left, top - bottom) / 2 / FILL;
   }
   return { target, distance };
+}
+
+/** A point on the board as the player sees it: `x` to their right, `z` towards them. */
+export interface Spot {
+  readonly x: number;
+  readonly z: number;
+}
+
+/** Closer to the middle than this, tiny movements would turn the board wildly. */
+const MIN_GRIP = 2.5;
+/** How far a slide goes, in squares, to turn the board by one radian. */
+const SLIDE_SQUARES = 6;
+
+/**
+ * What a drag that starts at a spot is meant to do.
+ * `grab` turns the board like a tray held at that spot. `slide` turns it when there is nothing to
+ * hold, such as when dragging across the middle. `tilt` tips it towards or away from the player.
+ */
+export type DragKind = 'grab' | 'slide' | 'tilt';
+
+export function dragKind(from: Spot, to: Spot): DragKind {
+  const move = { x: to.x - from.x, z: to.z - from.z };
+  const grip = Math.hypot(from.x, from.z);
+  const around = Math.abs(from.z * move.x - from.x * move.z) / (grip * Math.hypot(move.x, move.z));
+  if (grip >= MIN_GRIP && around >= 0.5) return 'grab';
+  return Math.abs(move.z) > Math.abs(move.x) ? 'tilt' : 'slide';
+}
+
+/** The angle to turn the board by so it follows a drag, anticlockwise from above. */
+export function dragTurn(kind: DragKind, from: Spot, to: Spot, start: Spot): number {
+  if (kind === 'tilt') return 0;
+  if (kind === 'slide') return ((to.x - from.x) / SLIDE_SQUARES) * (start.z < 0 ? -1 : 1);
+  const turn = Math.atan2(to.x, to.z) - Math.atan2(from.x, from.z);
+  const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
+  return shortest * Math.min(Math.hypot(from.x, from.z) / MIN_GRIP, 1);
+}
+
+const QUARTER = Math.PI / 2;
+const SNAP = 0.22;
+
+/** Where a turning board comes to rest: square to the player if it was nearly so anyway. */
+export function restingTurn(turn: number): number {
+  const square = Math.round(turn / QUARTER) * QUARTER;
+  return Math.abs(turn - square) < SNAP ? square : turn;
 }

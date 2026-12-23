@@ -3,19 +3,20 @@ import { useRef } from 'react';
 import { CircleGeometry, MathUtils, Quaternion, Vector3 } from 'three';
 import type { BufferGeometry, Mesh } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { dieSpot } from '../../lib/layout.ts';
+import { yardCentre } from '../../lib/layout.ts';
 import { reportFps } from '../../lib/settings.ts';
 import { play } from '../../lib/sound.ts';
 import { useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
+import { Glossy } from './Glossy.tsx';
+import { emit } from './events.ts';
 import { joined, tinted } from './geometry.ts';
-import { MAX_DELTA, timing } from './motion.ts';
+import { MAX_DELTA, STRIKES, throwHeight, timing } from './motion.ts';
 
 const SIZE = 0.95;
 const REST = TOP + 0.02 + SIZE / 2;
 const UP = new Vector3(0, 1, 0);
 const FORWARD = new Vector3(0, 0, 1);
-const SPIN_AXIS = new Vector3(1, 0.35, 0.6).normalize();
 
 /** Outward direction of each face. Opposite faces add to 7. */
 const FACES: Record<number, Vector3> = {
@@ -27,7 +28,7 @@ const FACES: Record<number, Vector3> = {
   4: new Vector3(-1, 0, 0),
 };
 
-const A = 0.24;
+const A = 0.22;
 const PIPS: Record<number, [number, number][]> = {
   1: [[0, 0]],
   2: [[-A, -A], [A, A]],
@@ -57,17 +58,19 @@ function dieShape(): BufferGeometry {
         .applyQuaternion(turn),
     );
   });
-  const body = new RoundedBoxGeometry(SIZE, SIZE, SIZE, 4, 0.12);
+  const body = new RoundedBoxGeometry(SIZE, SIZE, SIZE, 5, 0.17);
   shape = joined([tinted(body, '#fffaf0'), ...pips]);
   return shape;
 }
 
 export function Die() {
   const mesh = useRef<Mesh>(null);
-  const anim = useRef({ id: 0, time: 0, frames: 0, startedAt: 0 });
+  const anim = useRef({ id: 0, time: 0, frames: 0, startedAt: 0, strikes: 0, sideways: 0 });
   const invalidate = useThree((s) => s.invalidate);
   const target = useRef(new Quaternion());
   const spin = useRef(new Quaternion());
+  const before = useRef(new Quaternion());
+  const axis = useRef(new Vector3(1, 0, 0));
 
   useFrame((_, frameDelta) => {
     const delta = Math.min(frameDelta, MAX_DELTA);
@@ -77,13 +80,23 @@ export function Die() {
     const { roll, hold } = timing();
 
     // Keep travelling to the current player's yard even if they roll before it arrives.
-    const [x, z] = dieSpot(game.current);
+    const [x, z] = yardCentre(game.current);
     position.x = roll === 0 ? x : MathUtils.damp(position.x, x, 8, delta);
     position.z = roll === 0 ? z : MathUtils.damp(position.z, z, 8, delta);
 
     if (pending?.kind === 'roll') {
       if (anim.current.id !== pending.id) {
-        anim.current = { id: pending.id, time: 0, frames: 0, startedAt: performance.now() };
+        anim.current = {
+          id: pending.id,
+          time: 0,
+          frames: 0,
+          startedAt: performance.now(),
+          strikes: 0,
+          sideways: Math.random() - 0.5,
+        };
+        before.current.copy(quaternion);
+        // Only for looks. The value was already decided.
+        axis.current.set(1, Math.random() - 0.5, Math.random() * 2 - 1).normalize();
         play('roll');
         target.current.copy(facing(pending.value));
       }
@@ -92,9 +105,17 @@ export function Die() {
       invalidate();
       const t = roll === 0 ? 1 : Math.min(anim.current.time / roll, 1);
       // Unwind a spin that reaches zero exactly on the chosen face.
-      spin.current.setFromAxisAngle(SPIN_AXIS, (1 - t) ** 2 * Math.PI * 7);
+      spin.current.setFromAxisAngle(axis.current, (1 - t) ** 2 * Math.PI * 7);
       quaternion.multiplyQuaternions(spin.current, target.current);
-      position.y = REST + Math.abs(Math.cos(t * Math.PI * 2.5)) * (1 - t) * 2.2;
+      if (t < 0.18) quaternion.slerpQuaternions(before.current, quaternion.clone(), t / 0.18);
+      position.y = REST + throwHeight(t);
+      if (t < 1) position.x += Math.sin(t * Math.PI) * (1 - t) * anim.current.sideways * delta * 14;
+      const strikes = STRIKES.filter((strike) => t >= strike).length;
+      if (strikes > anim.current.strikes) {
+        emit({ kind: 'ripple', at: [position.x, position.z], hex: '#ffffff', size: 2.4 / strikes });
+        if (strikes === 1) emit({ kind: 'jolt', strength: 0.25 });
+        anim.current.strikes = strikes;
+      }
       if (t === 1) {
         if (!pending.landed) {
           land(pending.id);
@@ -122,13 +143,8 @@ export function Die() {
   });
 
   return (
-    <mesh
-      ref={mesh}
-      geometry={dieShape()}
-      position={[0, 3, 0]}
-      castShadow
-    >
-      <meshStandardMaterial vertexColors roughness={0.3} />
+    <mesh ref={mesh} geometry={dieShape()} position={[0, 3, 0]} castShadow>
+      <Glossy />
     </mesh>
   );
 }

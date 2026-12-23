@@ -45,10 +45,11 @@ function heart(ctx: Context, at: Point, fill: string) {
   });
 }
 
+/** Marks a stop, where tokens cannot be captured. */
 function star(ctx: Context, at: Point, fill: string) {
   mark(ctx, at, 0, fill, () => {
     for (let i = 0; i < 10; i++) {
-      const radius = i % 2 === 0 ? 0.38 : 0.16;
+      const radius = i % 2 === 0 ? 0.43 : 0.21;
       const angle = (i * Math.PI) / 5 - Math.PI / 2;
       ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
     }
@@ -56,8 +57,9 @@ function star(ctx: Context, at: Point, fill: string) {
 }
 
 /** An arrow at one square, pointing towards another. */
-function arrow(ctx: Context, at: Point, towards: Point, fill: string) {
+function arrow(ctx: Context, at: Point, towards: Point, fill: string, size = 1) {
   mark(ctx, at, Math.atan2(towards[1] - at[1], towards[0] - at[0]), fill, () => {
+    ctx.scale(size, size);
     ctx.moveTo(0.34, 0);
     ctx.lineTo(0.02, -0.27);
     ctx.lineTo(0.02, -0.1);
@@ -87,7 +89,8 @@ function paintPath(ctx: Context) {
     const start = spot(color, 0, 0);
     square(ctx, start, 1, CARD, 0.04);
     square(ctx, start, 0.86, hex);
-    arrow(ctx, start, spot(color, 0, 1), CARD);
+    star(ctx, start, CARD);
+    arrow(ctx, start, spot(color, 0, 1), hex, 0.55);
 
     // Where this colour leaves the shared path.
     const turn = spot(color, 0, LAST_RING_PROGRESS);

@@ -140,21 +140,22 @@ test('tapping the dice rolls it', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('Red to roll');
   const board = page.locator('canvas');
   const { width, height } = (await board.boundingBox())!;
-  // Red's die rests in the lower middle of the top left yard. The board spans the width.
-  const position = { x: width / 2 - width * 0.27, y: height / 2 - width * 0.14 };
+  // Red's die rests in the middle of the top left yard. The board spans the width.
+  const position = { x: width / 2 - width * 0.27, y: height / 2 - width * 0.24 };
   await expect(async () => {
     await board.click({ position });
-    await expect(page.getByRole('status')).toContainText(/Red rolled/, { timeout: 3000 });
-  }).toPass({ timeout: 30_000 });
+    // The bot plays straight after, so either name may show by now. It cannot roll before Red does.
+    await expect(page.getByRole('status')).toContainText('rolled', { timeout: 8000 });
+  }).toPass({ timeout: 60_000 });
 });
 
 test('fits a phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Start game' }).click();
-  const board = (await page.locator('canvas').boundingBox())!;
-  expect(board.height).toBeGreaterThan(340);
-  expect(board.width).toBeGreaterThan(340);
+  const board = async () => (await page.locator('canvas').boundingBox())!;
+  await expect.poll(async () => (await board()).height).toBeGreaterThan(340);
+  expect((await board()).width).toBeGreaterThan(340);
   await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Menu' })).toBeInViewport({ ratio: 1 });
 });

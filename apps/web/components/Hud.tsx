@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { selectCanAct, useGame } from '../lib/store.ts';
+import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
 import { useSecondsLeft } from './useSecondsLeft.ts';
 
@@ -14,31 +15,50 @@ function PlayerChip({ color }: { color: Color }) {
   const game = useGame((s) => s.game)!;
   const name = useGame((s) => s.names[color]);
   const seat = useGame((s) => s.seats[color] ?? 'person');
-  const { hex, symbol, label } = PLAYER_STYLE[color];
+  const { hex, label } = PLAYER_STYLE[color];
   const active = game.phase !== 'over' && game.current === color;
   const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
   const you = useOnline((s) => s.me === color);
   const home = game.tokens[color].filter((p) => p === HOME).length;
+  const notes = [
+    seat !== 'person' && LEVEL_LABEL[seat],
+    you && 'You',
+    online && !online.connected && 'Offline',
+    online?.connected && online.away && 'Away',
+  ].filter((note) => typeof note === 'string');
   return (
     <li
       aria-current={active || undefined}
-      className="flex min-w-0 items-center gap-2 rounded-lg border-2 bg-panel px-3 py-1.5"
-      style={{ borderColor: active ? hex : 'transparent' }}
+      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2"
     >
-      <span aria-hidden style={{ color: hex }}>
-        {symbol}
-      </span>
+      {/* Lights up on this player's turn. Fading a layer is smoother than changing its shadow. */}
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute inset-0 rounded-xl transition-opacity duration-300 ${active ? '' : 'opacity-0'}`}
+        style={{ boxShadow: `inset 0 0 0 2px ${hex}, 0 0 22px -2px ${hex}` }}
+      />
+      <Badge
+        color={color}
+        className={`size-9 transition-transform duration-300 ease-spring ${active ? 'scale-110' : ''}`}
+      />
       <span className="min-w-0 leading-tight">
         <span className="block truncate font-semibold">
           {seat === 'person' ? name : label}
           {you && <span className="sr-only"> (you)</span>}
         </span>
-        <span className="block text-sm whitespace-nowrap text-muted">
-          {seat !== 'person' && `${LEVEL_LABEL[seat]}, `}
-          {you && 'You, '}
-          {online && !online.connected && 'Offline, '}
-          {online?.connected && online.away && 'Away, '}
-          {home}/4<span className="sr-only"> home</span>
+        <span className="block text-xs whitespace-nowrap text-muted">
+          {notes.join(', ')}
+          {notes.length > 0 && <span className="sr-only">, </span>}
+          <span className="sr-only">{home}/4 home</span>
+        </span>
+        <span aria-hidden className="mt-1 flex gap-1">
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className={`size-2 rounded-full transition-all duration-500 ease-spring ${i < home ? 'scale-125' : 'bg-white/20'}`}
+              style={i < home ? { background: hex, boxShadow: `0 0 6px ${hex}` } : undefined}
+            />
+          ))}
         </span>
       </span>
     </li>
@@ -55,24 +75,26 @@ function Results() {
   const isPublic = useOnline((s) => s.room?.isPublic ?? false);
   const myName = useOnline((s) => s.room?.seats.find((p) => p.color === s.me)?.name ?? '');
   const busy = useOnline((s) => s.busy);
-  const primary = 'flex-1 rounded-lg bg-cream py-3 font-bold text-panel';
-  const secondary = 'flex-1 rounded-lg border border-line py-3 font-bold';
+  const primary = 'key flex-1 py-3';
+  const secondary = 'key-quiet flex-1 py-3';
   return (
     <section
       aria-labelledby="results-title"
-      className="absolute inset-0 grid place-items-center bg-table/70 p-5"
+      className="fixed inset-0 z-30 grid animate-fade place-items-center bg-[#081a19]/55 p-5 [animation-delay:700ms]"
     >
-      <div className="w-full max-w-sm rounded-2xl bg-panel p-6">
+      <div className="surface w-full max-w-sm animate-pop rounded-3xl p-6 [animation-delay:900ms]">
         <h2 id="results-title" className="text-3xl font-black">
           {names[ranking[0]!]} wins
         </h2>
         <ol className="mt-4 space-y-2">
           {ranking.map((color, i) => (
-            <li key={color} className="flex items-center gap-3">
-              <span className="w-4 text-muted">{i + 1}</span>
-              <span aria-hidden style={{ color: PLAYER_STYLE[color].hex }}>
-                {PLAYER_STYLE[color].symbol}
-              </span>
+            <li
+              key={color}
+              className={`flex animate-rise items-center gap-3 rounded-xl px-3 py-2 ${i === 0 ? 'bg-brass/15 text-lg font-bold' : 'bg-white/5'}`}
+              style={{ animationDelay: `${1050 + i * 110}ms` }}
+            >
+              <span className={`w-4 ${i === 0 ? 'text-brass' : 'text-muted'}`}>{i + 1}</span>
+              <Badge color={color} />
               {names[color]}
             </li>
           ))}
@@ -138,7 +160,7 @@ function OnlineBanner() {
   return (
     <div
       role="alert"
-      className="absolute inset-x-3 top-1 z-10 mx-auto flex w-fit items-center gap-4 rounded-lg bg-cream px-4 py-2 font-semibold text-panel"
+      className="absolute inset-x-3 top-1 z-10 mx-auto flex w-fit animate-unfold items-center gap-4 rounded-xl bg-cream px-4 py-2 font-semibold text-panel shadow-xl"
     >
       {connected ? 'A bot is playing for you.' : 'Connection lost. Reconnecting.'}
       {connected && (
@@ -182,7 +204,7 @@ function Controls() {
   else if ((botTurn || online) && game.phase !== 'over' && message === '') {
     prompt = `${names[game.current]} is playing.`;
   }
-  const button = 'min-h-11 min-w-11 rounded-lg bg-cream px-3 font-bold text-panel';
+  const button = 'key min-h-11 min-w-11 px-3';
 
   return (
     <section
@@ -190,7 +212,9 @@ function Controls() {
       className="relative col-span-2 flex min-h-12 items-start justify-center gap-3 px-3 text-center wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:justify-start wide:text-left lg:text-lg"
     >
       <p role="status">
-        {message} {prompt}
+        <span key={`${message}${prompt}`} className="block animate-rise">
+          {message} {prompt && <span className="text-muted">{prompt}</span>}
+        </span>
       </p>
       {showTime && (
         <p className={`shrink-0 tabular-nums ${seconds <= 10 ? 'font-bold' : 'text-muted'}`}>
@@ -245,7 +269,8 @@ export function Hud({ children }: { children: ReactNode }) {
       </div>
       <Controls />
       <div className="relative col-span-2 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
-        {children}
+        {/* Fade the sides, so the board's shadow does not end at a hard edge. */}
+        <div className="h-full wide:mask-x-from-97%">{children}</div>
         <OnlineBanner />
         {game.phase === 'over' && <Results />}
       </div>

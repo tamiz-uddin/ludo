@@ -1,20 +1,22 @@
 'use client';
 
 import { legalMoves } from '@ludo/engine';
-import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
-import type { Vector3 } from 'three';
+import { useEffect, useMemo, useRef } from 'react';
+import type { Group, Vector3 } from 'three';
 import { FOV } from '../../lib/camera.ts';
-import { dieSpot, placements } from '../../lib/layout.ts';
+import { placements, yardCentre } from '../../lib/layout.ts';
 import { selectLow, useSettings } from '../../lib/settings.ts';
 import { selectCanAct, useGame } from '../../lib/store.ts';
 import { DIE_REACH, tappedToken } from '../../lib/taps.ts';
 import { Board, TOP } from './Board.tsx';
+import { BoardCamera } from './BoardCamera.tsx';
 import { Die } from './Die.tsx';
-import { FitCamera } from './FitCamera.tsx';
+import { Effects } from './Effects.tsx';
 import { Halo } from './Halo.tsx';
+import { Lighting } from './Lighting.tsx';
 import { Token } from './Token.tsx';
+import { TurnGlow } from './TurnGlow.tsx';
 
 /** Draw a frame whenever the game changes. Otherwise nothing moves, which saves battery. */
 function WakeOnChange() {
@@ -47,7 +49,7 @@ function Pieces() {
   const actionAt = ({ x, z }: Vector3): (() => void) | null => {
     const { roll, move } = useGame.getState();
     if (canRoll) {
-      const [dx, dz] = dieSpot(game.current);
+      const [dx, dz] = yardCentre(game.current);
       return Math.hypot(x - dx, z - dz) <= DIE_REACH ? () => roll() : null;
     }
     const token = tappedToken([x, z], places[game.current], movable);
@@ -71,7 +73,7 @@ function Pieces() {
       >
         <planeGeometry args={[17, 17]} />
       </mesh>
-      {canRoll && <Halo at={dieSpot(game.current)} size={1.7} />}
+      {canRoll && <Halo color={game.current} at={yardCentre(game.current)} size={1.55} />}
       <Die />
       {game.players.flatMap((color) =>
         places[color].map((placement, token) => (
@@ -90,7 +92,7 @@ function Pieces() {
 
 export function Scene() {
   const low = useSettings(selectLow);
-  const shadowSize = window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+  const stage = useRef<Group>(null);
   return (
     <Canvas
       flat
@@ -101,28 +103,15 @@ export function Scene() {
       aria-label="Ludo board. Every move is also available as a button."
       role="img"
     >
-      <FitCamera />
+      <BoardCamera />
       <WakeOnChange />
-      <hemisphereLight args={['#fff6e4', '#6d7f74', 1.5]} />
-      <directionalLight
-        position={[-7, 15, 6]}
-        intensity={1.9}
-        castShadow={!low}
-        shadow-mapSize={[shadowSize, shadowSize]}
-        shadow-camera-left={-12}
-        shadow-camera-right={12}
-        shadow-camera-top={12}
-        shadow-camera-bottom={-12}
-        shadow-normalBias={0.03}
-      />
-      <Board />
-      <Pieces />
-      <OrbitControls
-        makeDefault
-        enablePan={false}
-        minPolarAngle={0.02}
-        maxPolarAngle={1.1}
-      />
+      <Lighting />
+      <group ref={stage}>
+        <Board />
+        <TurnGlow />
+        <Pieces />
+        <Effects stage={stage} />
+      </group>
     </Canvas>
   );
 }
