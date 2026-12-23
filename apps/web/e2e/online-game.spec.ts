@@ -156,6 +156,64 @@ test('a quick match puts two strangers in a game', async ({ browser }) => {
   await Promise.all(players.map((p) => p.close()));
 });
 
+test('a stranger joins a listed room from the list', async ({ browser }) => {
+  const host = await openPlayer(browser);
+  const guest = await openPlayer(browser);
+  await guest.page.goto('/');
+  await guest.page.getByRole('button', { name: 'Online' }).click();
+  await guest.page.getByLabel('Your name').fill('Stranger');
+
+  await createRoom(host.page, 'Open Host');
+  const join = guest.page.getByRole('button', { name: 'Join Open Host' });
+  await expect(join).toBeHidden();
+  // The switch moves once the server agrees.
+  await host.page.getByLabel('Show in open rooms').click();
+  await expect(host.page.getByLabel('Show in open rooms')).toBeChecked();
+  await join.click({ timeout: 15_000 });
+  await expect(guest.page.getByText('Anyone can join or watch this room.')).toBeVisible();
+  await expect(host.page.getByRole('listitem').filter({ hasText: 'Stranger' })).toBeVisible();
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await Promise.all([host.close(), guest.close()]);
+});
+
+test('a guest watches a live match, through a refresh, until it ends', async ({ browser }) => {
+  const host = await openPlayer(browser);
+  const viewer = await openPlayer(browser);
+  const code = await createRoom(host.page, 'Star Host');
+  await host.page.getByLabel('Show in open rooms').click();
+  await host.page.getByLabel('Yellow seat').selectOption('easy');
+  await host.page.getByRole('button', { name: 'Start game' }).click();
+  await expect(host.page.locator('header')).toContainText('Star Host');
+
+  await viewer.page.goto('/');
+  await viewer.page.getByRole('button', { name: 'Online' }).click();
+  await viewer.page.getByRole('button', { name: /^Watch Star Host/ }).click({ timeout: 15_000 });
+  await expect(viewer.page.locator('header')).toContainText('Star Host');
+  await expect(viewer.page.getByText('1 viewer')).toBeVisible();
+  await expect(host.page.getByText('1 viewer')).toBeVisible();
+  await expect(viewer.page.getByRole('button', { name: 'Roll' })).toHaveCount(0);
+  await host.page.getByRole('button', { name: 'Roll' }).press('Enter');
+  await expect(viewer.page.getByRole('status')).toContainText(/rolled/);
+
+  await viewer.page.reload();
+  await expect(viewer.page.locator('header')).toContainText('Star Host');
+  await viewer.page.getByRole('button', { name: 'Menu' }).click();
+  await viewer.page.getByRole('button', { name: 'Stop watching' }).click();
+  await expect(host.page.getByText('1 viewer')).toBeHidden();
+
+  // The invite link of a match that has started offers to watch it.
+  await viewer.page.goto(`/?room=${code}`);
+  await viewer.page.getByRole('button', { name: 'Join room' }).click();
+  await viewer.page.getByRole('button', { name: 'Watch it' }).click();
+  await expect(viewer.page.locator('header')).toContainText('Star Host');
+  await host.page.getByRole('button', { name: 'Menu' }).click();
+  await host.page.getByRole('button', { name: 'Leave' }).click();
+  await host.page.getByRole('button', { name: 'Leave for good' }).click();
+  await expect(viewer.page.locator('p[role=alert]')).toContainText('That match is over.');
+  expect([...host.errors, ...viewer.errors]).toEqual([]);
+  await Promise.all([host.close(), viewer.close()]);
+});
+
 test('explains why joining failed', async ({ page }) => {
   await page.goto('/?room=ZZZZZ');
   await page.getByLabel('Your name').fill('Guest');

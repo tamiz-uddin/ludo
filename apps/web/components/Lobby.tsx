@@ -3,38 +3,17 @@
 import { LEVELS } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
 import { COLORS } from '@ludo/engine';
-import { useState } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
-
-function CopyLink({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
-  const link = `${window.location.origin}/?room=${code}`;
-  // Browsers only offer the clipboard on secure pages, so fall back to showing the link.
-  if (!navigator.clipboard) return <p className="text-sm break-all select-all">{link}</p>;
-  return (
-    <button
-      type="button"
-      className="key-quiet px-4 py-2"
-      onClick={() => {
-        navigator.clipboard.writeText(link).then(
-          () => setCopied(true),
-          () => setCopied(false),
-        );
-      }}
-    >
-      {copied ? 'Link copied' : 'Copy invite link'}
-    </button>
-  );
-}
+import { InviteLink } from './InviteLink.tsx';
 
 export function Lobby() {
   const room = useOnline((s) => s.room)!;
   const me = useOnline((s) => s.me);
   const connected = useOnline((s) => s.connected);
   const notice = useOnline((s) => s.notice);
-  const { setBot, start, leave } = useOnline.getState();
+  const { setBot, setListed, start, leave } = useOnline.getState();
   const isHost = room.host === me;
   const host = room.seats.find((s) => s.color === room.host);
 
@@ -43,8 +22,23 @@ export function Lobby() {
       <h1 className="text-muted">Room code</h1>
       <p className="font-mono text-6xl font-black tracking-widest text-brass">{room.code}</p>
       <div className="mt-4">
-        <CopyLink code={room.code} />
+        <InviteLink code={room.code} />
       </div>
+
+      {isHost ? (
+        <label className="mt-6 flex cursor-pointer items-center justify-between gap-3">
+          Show in open rooms, so anyone can join or watch
+          <input
+            type="checkbox"
+            className="switch"
+            checked={room.listed}
+            disabled={!connected}
+            onChange={(e) => setListed(e.target.checked)}
+          />
+        </label>
+      ) : (
+        room.listed && <p className="mt-6 text-muted">Anyone can join or watch this room.</p>
+      )}
 
       <h2 className="mt-9 mb-3 font-semibold">Players</h2>
       <ul className="space-y-2">

@@ -2,10 +2,16 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_RULES, rollFrom } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
 import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
-import type { GameUpdate, Gender, RoomView } from '@ludo/protocol';
+import type { GameUpdate, Gender, RoomList, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 import { Room } from './room.ts';
+
+/** Most rooms shown in each list. */
+const MOST_LISTED = 20;
+
+/** How long one list of rooms is reused, since many people ask for it. */
+const LIST_MS = 1000;
 
 /** Someone asking for a seat. */
 export interface Person {
@@ -22,6 +28,7 @@ export interface Entry {
 export interface RegistryHooks {
   onState: (code: string, view: RoomView) => void;
   onUpdate: (code: string, update: GameUpdate) => void;
+  onViewersDone: (code: string) => void;
 }
 
 /**
@@ -32,6 +39,8 @@ export class Registry {
   private readonly rooms = new Map<string, Room>();
   private readonly entries = new Map<string, Entry>();
   private readonly config: Config;
+  private list: RoomList = { open: [], live: [] };
+  private listUntil = 0;
   private readonly hooks: RegistryHooks;
 
   constructor(config: Config, hooks: RegistryHooks) {
@@ -46,10 +55,10 @@ export class Registry {
   /** Seat someone with strangers who are waiting, or start waiting. */
   quick(person: Person): Entry {
     const waiting = [...this.rooms.values()].find((room) => room.isGathering);
-    return waiting ? this.seat(waiting, person) : this.create(person, DEFAULT_RULES, true);
+    return waiting ? this.seat(waiting, person) : this.create(person, DEFAULT_RULES, { isPublic: true });
   }
 
-  create(person: Person, rules: Rules, isPublic = false): Entry {
+  create(person: Person, rules: Rules, options: { isPublic?: boolean; listed?: boolean } = {}): Entry {
     if (this.rooms.size >= this.config.maxRooms) throw new RequestError('SERVER_BUSY');
     const code = this.newCode();
     const room: Room = new Room(code, rules, this.config, {
@@ -57,19 +66,45 @@ export class Registry {
       onState: (view) => this.hooks.onState(code, view),
       onUpdate: (update) => this.hooks.onUpdate(code, update),
       onRemoved: (color) => this.forget(room, color),
+      onViewersDone: () => this.hooks.onViewersDone(code),
       onClosed: () => {
         this.rooms.delete(code);
         this.forget(room);
       },
-    }, isPublic);
+    }, options);
     this.rooms.set(code, room);
     return this.seat(room, person);
   }
 
   join(code: string, person: Person): Entry {
+    return this.seat(this.room(code), person);
+  }
+
+  /** The room with this code, for someone who only wants to watch. */
+  room(code: string): Room {
     const room = this.rooms.get(code);
     if (!room) throw new RequestError('NOT_FOUND');
-    return this.seat(room, person);
+    return room;
+  }
+
+  /** What strangers can join or watch, the fullest and most watched first. */
+  publicRooms(): RoomList {
+    const now = Date.now();
+    if (now >= this.listUntil) {
+      const rooms = [...this.rooms.values()];
+      this.list = {
+        open: rooms
+          .flatMap((room) => room.openRoom() ?? [])
+          .sort((a, b) => b.taken.length - a.taken.length)
+          .slice(0, MOST_LISTED),
+        live: rooms
+          .flatMap((room) => room.liveMatch() ?? [])
+          .sort((a, b) => b.viewers - a.viewers)
+          .slice(0, MOST_LISTED),
+      };
+      this.listUntil = now + LIST_MS;
+    }
+    return this.list;
   }
 
   find(token: string): Entry {

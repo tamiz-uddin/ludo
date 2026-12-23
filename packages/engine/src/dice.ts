@@ -5,8 +5,11 @@ import type { GameState } from './types.ts';
 
 const EVEN = [1, 1, 1, 1, 1, 1].map((w) => w / 6);
 
-/** How the lively dice lean. Each number adds to a weight that is 1 for a plain result. */
-const SIX = { always: 0.5, perYardToken: 0.3, perTurnWithout: 0.3 };
+/**
+ * How the lively dice lean. Each number adds to a weight that is 1 for a plain result. Over whole
+ * games about one roll in five is a six.
+ */
+const SIX = { perYardToken: 0.12, perTurnWithout: 0.15 };
 const MOST_TURNS_WITHOUT = 8;
 /** Each six in a row makes the next one this much less likely, so turns still end. */
 const AFTER_A_SIX = 0.4;
@@ -14,7 +17,7 @@ const AFTER_A_SIX = 0.4;
  * The weight a result gains when it captures, and the extra for a player who is far behind. It is
  * shared between the opponents, because with more of them there are more chances to capture.
  */
-const CAPTURE = { always: 4, behind: 4 };
+const CAPTURE = { always: 7, behind: 6 };
 
 function distance(state: GameState, color: Color): number {
   return state.tokens[color].reduce((sum, p) => sum + Math.max(p, 0), 0);
@@ -39,7 +42,7 @@ export function dieChances(state: GameState): readonly number[] {
     let weight = 1;
     if (die === 6 && moves.length > 0) {
       const waiting = state.tokens[color].filter((p) => p === YARD).length;
-      weight += SIX.always + SIX.perYardToken * waiting;
+      weight += SIX.perYardToken * waiting;
       weight += SIX.perTurnWithout * Math.min(state.sinceSix[color], MOST_TURNS_WITHOUT);
     }
     if (moves.some((m) => m.captures.length > 0)) {

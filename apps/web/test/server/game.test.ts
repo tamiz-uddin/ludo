@@ -180,6 +180,94 @@ describe('rooms', () => {
     expect(second.room.startMs).toBeGreaterThan(0);
   });
 
+  it('lists public rooms to someone without a seat, and never private ones', async () => {
+    await boot();
+    await create(open(), 'Private');
+    const listed = await must(open(), 'room:create', {
+      name: 'Host',
+      gender: 'man',
+      rules: DEFAULT_RULES,
+      listed: true,
+    });
+    const quick = await must(open(), 'room:quick', { name: 'Quick', gender: 'man' });
+    const { open: rooms, live } = await must(open(), 'room:list', {});
+    expect(live).toEqual([]);
+    expect(rooms).toHaveLength(2);
+    expect(rooms).toContainEqual({
+      code: listed.room.code,
+      hostName: 'Host',
+      quick: false,
+      taken: ['red'],
+    });
+    expect(rooms).toContainEqual(expect.objectContaining({ code: quick.room.code, quick: true }));
+    expect(JSON.stringify(rooms)).not.toContain(listed.token);
+  });
+
+  it('shows viewers the match, but lets them do nothing in it', async () => {
+    await boot();
+    const host = open();
+    const guest = open();
+    const viewer = open();
+    const { room, token } = await create(host);
+    const { code } = room;
+    await must(guest, 'room:join', { code, name: 'B', gender: 'woman' });
+    expect(await ask(viewer, 'room:watch', { code })).toMatchObject({ error: 'NOT_PLAYING' });
+    await must(host, 'room:start', {});
+
+    const told = new Promise<RoomView>((resolve) => host.once('room:state', resolve));
+    const seen = await must(viewer, 'room:watch', { code });
+    expect(seen).toMatchObject({ viewers: 1, seats: [{ name: 'A' }, { name: 'B' }] });
+    expect(JSON.stringify(seen)).not.toContain(token);
+    expect((await told).viewers).toBe(1);
+
+    const { seq } = seen;
+    for (const [event, data] of [
+      ['game:roll', { seq }],
+      ['game:move', { seq, token: 0 }],
+      ['game:back', {}],
+      ['room:start', {}],
+      ['room:listed', { listed: true }],
+    ] as [RequestName, never][]) {
+      expect(await ask(viewer, event, data)).toMatchObject({ error: 'NOT_IN_ROOM' });
+    }
+
+    const update = new Promise<GameUpdate>((resolve) => viewer.once('game:update', resolve));
+    await must(host, 'game:roll', { seq });
+    expect((await update).seq).toBe(seq + 1);
+
+    const ended = new Promise<void>((resolve) => viewer.once('watch:ended', resolve));
+    await must(host, 'room:leave', {});
+    await must(guest, 'room:leave', {});
+    await ended;
+  });
+
+  it('forgets a viewer who goes away or takes a seat', async () => {
+    await boot();
+    const host = open();
+    const { code } = (await create(host)).room;
+    await must(host, 'room:bot', { color: 'yellow', level: 'easy' });
+    await must(host, 'room:start', {});
+    const count = (n: number) =>
+      new Promise<void>((resolve) => {
+        const check = (room: RoomView) => {
+          if (room.viewers !== n) return;
+          host.off('room:state', check);
+          resolve();
+        };
+        host.on('room:state', check);
+      });
+    const first = open();
+    await must(first, 'room:watch', { code });
+    let left = count(0);
+    first.disconnect();
+    await left;
+    const second = open();
+    await must(second, 'room:watch', { code });
+    left = count(0);
+    await create(second, 'Own room');
+    await left;
+  });
+
   it('accepts a code in lower case', async () => {
     await boot();
     const { room } = await create(open());

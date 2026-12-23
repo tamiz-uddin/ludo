@@ -16,6 +16,8 @@ const TABS = [
 export function Home({ invite }: { invite: string }) {
   const [online, setOnline] = useState(invite !== '');
   const notice = useOnline((s) => s.notice);
+  const watchable = useOnline((s) => s.watchable);
+  const watch = useOnline((s) => s.watch);
   return (
     <main className="mx-auto min-h-dvh max-w-md px-4 py-10 sm:py-14">
       <Wordmark />
@@ -41,9 +43,18 @@ export function Home({ invite }: { invite: string }) {
         ))}
       </div>
       {notice && (
-        <p role="alert" className="surface mb-4 animate-pop rounded-xl px-4 py-3">
-          {notice}
-        </p>
+        <div className="surface mb-4 flex animate-pop items-center justify-between gap-3 rounded-xl px-4 py-3">
+          <p role="alert">{notice}</p>
+          {watchable && (
+            <button
+              type="button"
+              onClick={() => void watch(watchable)}
+              className="key-quiet shrink-0 px-4 py-2"
+            >
+              Watch it
+            </button>
+          )}
+        </div>
       )}
       <div className="surface animate-rise rounded-2xl p-4 [animation-delay:280ms] sm:p-6">
         <div key={String(online)} className="animate-fade">

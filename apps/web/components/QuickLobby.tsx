@@ -4,6 +4,7 @@ import { COLORS } from '@ludo/engine';
 import { useOnline } from '../lib/online.ts';
 import { PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
+import { InviteLink } from './InviteLink.tsx';
 import { useSecondsLeft } from './useSecondsLeft.ts';
 
 /** Waiting for strangers. The server decides when the game starts. */
@@ -46,6 +47,11 @@ export function QuickLobby() {
           );
         })}
       </ul>
+      {room.seats.length < COLORS.length && (
+        <div className="mt-6">
+          <InviteLink code={room.code} />
+        </div>
+      )}
       {room.seats.length < 2 && (
         <p className="mt-6 text-muted">
           Nobody around? Leave, then choose This device to play the computer.

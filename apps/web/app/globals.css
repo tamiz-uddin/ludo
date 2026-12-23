@@ -3,6 +3,9 @@
 /* Wide screens have room beside the board, so everything else goes there. */
 @custom-variant wide (@media (min-aspect-ratio: 5/4));
 
+/* A phone on its side, where four players have to fit in very little height. */
+@custom-variant short (@media (max-height: 30rem));
+
 @theme {
   --color-table: #12312e;
   --color-panel: #0c2321;

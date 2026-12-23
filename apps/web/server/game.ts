@@ -16,6 +16,7 @@ import { RequestError } from './errors.ts';
 import { Bucket, KeyedBuckets } from './limits.ts';
 import { Registry } from './registry.ts';
 import type { Entry } from './registry.ts';
+import type { Room } from './room.ts';
 
 type GameSocket = Socket<ClientEvents, ServerEvents>;
 
@@ -23,6 +24,9 @@ type GameSocket = Socket<ClientEvents, ServerEvents>;
 const MAX_REFUSED = 50;
 
 const PATH = '/socket.io/';
+
+/** The Socket.IO room for people watching, apart from the players' one. */
+const viewersOf = (code: string) => `${code}:viewers`;
 
 export function isGameRequest(req: IncomingMessage): boolean {
   return req.url?.startsWith(PATH) ?? false;
@@ -58,8 +62,12 @@ export function attachGameServer(http: HttpServer, config: Config) {
   });
 
   const registry = new Registry(config, {
-    onState: (code, view) => io.to(code).emit('room:state', view),
-    onUpdate: (code, update) => io.to(code).emit('game:update', update),
+    onState: (code, view) => io.to([code, viewersOf(code)]).emit('room:state', view),
+    onUpdate: (code, update) => io.to([code, viewersOf(code)]).emit('game:update', update),
+    onViewersDone: (code) => {
+      io.to(viewersOf(code)).emit('watch:ended');
+      io.socketsLeave(viewersOf(code));
+    },
   });
 
   /** The socket currently holding each seat, by token. */
@@ -71,6 +79,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
     const limit = new Bucket(30, 20);
     let refused = 0;
     let entry: Entry | null = null;
+    let watching: Room | null = null;
 
     function current(): Entry {
       if (!entry) throw new RequestError('NOT_IN_ROOM');
@@ -90,7 +99,17 @@ export function attachGameServer(http: HttpServer, config: Config) {
       return { token: next.token, color: next.color, room: next.room.view() };
     }
 
+    function stopWatching() {
+      if (!watching) return;
+      const room = watching;
+      watching = null;
+      void socket.leave(viewersOf(room.code));
+      room.removeViewer(socket.id);
+    }
+
+    /** Leave whatever room this connection is in, as a player or a viewer. */
     function exit() {
+      stopWatching();
       if (!entry) return;
       const leaving = entry;
       entry = null;
@@ -130,10 +149,10 @@ export function attachGameServer(http: HttpServer, config: Config) {
       socket.on(event, listener as never);
     }
 
-    handle('room:create', ({ name, gender, rules }) => {
+    handle('room:create', ({ name, gender, rules, listed }) => {
       limitEntry();
       exit();
-      return enter(registry.create({ name, gender }, rules));
+      return enter(registry.create({ name, gender }, rules, { listed }));
     });
     handle('room:join', ({ code, name, gender }) => {
       limitEntry();
@@ -145,9 +164,20 @@ export function attachGameServer(http: HttpServer, config: Config) {
       exit();
       return enter(registry.quick({ name, gender }));
     });
+    handle('room:list', () => registry.publicRooms());
+    handle('room:watch', ({ code }) => {
+      limitEntry();
+      const room = registry.room(code);
+      exit();
+      room.addViewer(socket.id);
+      watching = room;
+      void socket.join(viewersOf(code));
+      return room.view();
+    });
     handle('room:resume', ({ token }) => {
       limitEntry();
       const next = registry.find(token);
+      stopWatching();
       if (entry && entry.token !== token) exit();
       next.room.setConnected(next.color, true);
       return enter(next);
@@ -159,6 +189,11 @@ export function attachGameServer(http: HttpServer, config: Config) {
     handle('room:bot', ({ color, level }) => {
       const { room, color: me } = current();
       room.setBot(me, color, level);
+      return null;
+    });
+    handle('room:listed', ({ listed }) => {
+      const { room, color } = current();
+      room.setListed(color, listed);
       return null;
     });
     handle('room:start', () => {
@@ -191,6 +226,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
       const left = (connections.get(ip) ?? 1) - 1;
       if (left > 0) connections.set(ip, left);
       else connections.delete(ip);
+      stopWatching();
       // If the seat has moved to a newer connection, this one no longer matters.
       if (entry && active.get(entry.token) === socket) {
         active.delete(entry.token);

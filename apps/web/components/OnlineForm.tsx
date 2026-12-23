@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { GenderField } from './GenderField.tsx';
+import { PublicRooms } from './PublicRooms.tsx';
 import { RulesFields } from './RulesFields.tsx';
 
 const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
@@ -17,12 +18,14 @@ export function OnlineForm({ invite }: { invite: string }) {
   const create = useOnline((s) => s.create);
   const join = useOnline((s) => s.join);
   const quick = useOnline((s) => s.quick);
+  const watch = useOnline((s) => s.watch);
   const [name, setName] = useState('');
   // After the first render, because the server cannot know which name will be picked.
   useEffect(() => setName((typed) => typed || randomName()), []);
   const [gender, setGender] = useState<Gender>('man');
   const [code, setCode] = useState(invite);
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
+  const [listed, setListed] = useState(false);
 
   const named = name.trim() !== '';
 
@@ -71,6 +74,15 @@ export function OnlineForm({ invite }: { invite: string }) {
         </div>
       )}
 
+      {!invite && (
+        <PublicRooms
+          canJoin={named && !busy}
+          canWatch={!busy}
+          onJoin={(room) => void join(room.code, name, gender)}
+          onWatch={(match) => void watch(match.code)}
+        />
+      )}
+
       <form onSubmit={submitJoin} className={invite ? '' : 'border-t border-line pt-6'}>
         <label htmlFor="room-code" className="mb-2 block font-semibold">
           Room code
@@ -100,10 +112,19 @@ export function OnlineForm({ invite }: { invite: string }) {
       {!invite && (
         <div className="space-y-5 border-t border-line pt-6">
           <RulesFields rules={rules} onChange={setRules} />
+          <label className="flex cursor-pointer items-center justify-between gap-3">
+            Show in open rooms, so anyone can join or watch
+            <input
+              type="checkbox"
+              className="switch"
+              checked={listed}
+              onChange={(e) => setListed(e.target.checked)}
+            />
+          </label>
           <button
             type="button"
             disabled={!named || busy}
-            onClick={() => void create(name, gender, rules)}
+            onClick={() => void create(name, gender, rules, listed)}
             className="key-quiet w-full py-3 text-lg"
           >
             Create a room

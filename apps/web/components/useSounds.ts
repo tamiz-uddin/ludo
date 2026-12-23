@@ -1,6 +1,8 @@
 import { HOME } from '@ludo/engine';
+import type { Color } from '@ludo/engine';
 import { useEffect } from 'react';
-import { play, unlockSound } from '../lib/sound.ts';
+import { useSettings } from '../lib/settings.ts';
+import { captureSound, play, stopClip, unlockSound } from '../lib/sound.ts';
 import { useGame } from '../lib/store.ts';
 
 /** Sounds for results. The die and tokens make their own while they move. */
@@ -8,13 +10,25 @@ export function useSounds() {
   useEffect(() => {
     window.addEventListener('pointerdown', unlockSound);
     window.addEventListener('keydown', unlockSound);
+    /** How often each player has been captured this game. */
+    const captured = new Map<Color, number>();
+    const stopSettings = useSettings.subscribe(({ sound }) => {
+      if (!sound) stopClip();
+    });
     const stop = useGame.subscribe((state, before) => {
       const { game } = state;
       if (!game || !before.game) return;
       if (game.phase === 'over' && before.game.phase !== 'over') return play('win');
       const { pending } = before;
       if (pending?.kind === 'move' && game === pending.result.state) {
-        if (pending.move.captures.length > 0) return play('capture');
+        const victims = new Set(pending.move.captures.map((c) => c.color));
+        if (victims.size > 0) {
+          const isFirst = Object.values(before.game.captures).every((n) => n === 0);
+          if (isFirst) captured.clear();
+          for (const color of victims) captured.set(color, (captured.get(color) ?? 0) + 1);
+          const sounds = [...victims].map((color) => captureSound(captured.get(color)!));
+          return play(sounds.includes('manushPannai') ? 'manushPannai' : 'cry');
+        }
         if (pending.move.to === HOME) return play('home');
       }
       // Online, people look away while others play.
@@ -23,6 +37,8 @@ export function useSounds() {
     });
     return () => {
       stop();
+      stopSettings();
+      stopClip();
       window.removeEventListener('pointerdown', unlockSound);
       window.removeEventListener('keydown', unlockSound);
     };

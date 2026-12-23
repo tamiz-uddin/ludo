@@ -9,6 +9,7 @@ import type {
   RequestInput,
   RequestName,
   ResponseData,
+  RoomList,
   RoomView,
   ServerEvents,
   Session,
@@ -24,6 +25,8 @@ type Failure = ErrorCode | 'OFFLINE';
 
 /** Kept per tab, so a refresh returns to the same seat. */
 const SESSION_KEY = 'ludo.session';
+/** The code of the room this tab is watching. */
+const WATCH_KEY = 'ludo.watching';
 const TIMEOUT_MS = 8000;
 
 const FAILURE_TEXT: Record<Failure, string> = {
@@ -31,6 +34,7 @@ const FAILURE_TEXT: Record<Failure, string> = {
   NOT_FOUND: "There's no room with that code.",
   FULL: 'That room is full.',
   STARTED: 'That game has already started.',
+  NOT_PLAYING: 'No match is being played in that room right now.',
   NOT_IN_ROOM: "You're no longer in that room.",
   NOT_HOST: 'Only the host can do that.',
   NEED_PLAYERS: 'You need at least two players.',
@@ -43,23 +47,31 @@ const FAILURE_TEXT: Record<Failure, string> = {
 
 interface OnlineStore {
   room: RoomView | null;
+  /** This player's colour, or null when watching or not in a room. */
   me: Color | null;
+  watching: boolean;
   connected: boolean;
   /** Waiting on a request made from a menu. */
   busy: boolean;
   /** Something the player should know, such as why joining failed. */
   notice: string;
+  /** A room that could not be joined because its match is on, but can be watched. */
+  watchable: string | null;
   /** When the current turn runs out, by this device's clock. */
   turnEndsAt: number | null;
   /** When a quick match starts, by this device's clock. */
   startsAt: number | null;
-  create: (name: string, gender: Gender, rules: Rules) => Promise<void>;
+  create: (name: string, gender: Gender, rules: Rules, listed: boolean) => Promise<void>;
   join: (code: string, name: string, gender: Gender) => Promise<void>;
   /** Play with strangers. */
   quick: (name: string, gender: Gender) => Promise<void>;
-  /** Go back to a seat this tab already holds, if any. */
+  /** Watch a match without playing. */
+  watch: (code: string) => Promise<void>;
+  /** Go back to the seat or match this tab already had, if any. */
   restore: () => void;
   leave: () => void;
+  /** Let strangers find this room, or hide it. */
+  setListed: (listed: boolean) => void;
   setBot: (color: Color, level: Level | null) => void;
   start: () => void;
   toLobby: () => void;
@@ -79,18 +91,20 @@ async function getSocket(): Promise<GameSocket> {
 
   created.on('connect', () => {
     const token = sessionStorage.getItem(SESSION_KEY);
+    const code = sessionStorage.getItem(WATCH_KEY);
     if (token) void resume(token);
+    else if (code) void watchAgain(code);
   });
   created.on('disconnect', () => {
     useOnline.setState({ connected: false });
     refresh();
   });
   created.on('room:state', (room) => {
-    if (useOnline.getState().me) showRoom(room);
+    if (isInRoom()) showRoom(room);
   });
   created.on('game:update', (update) => {
-    const { room, me } = useOnline.getState();
-    if (!room || !me) return;
+    const { room } = useOnline.getState();
+    if (!room || !isInRoom()) return;
     useOnline.setState({
       room: { ...room, game: update.game, seq: update.seq },
       turnEndsAt: endsAt(update.turnMs),
@@ -98,7 +112,18 @@ async function getSocket(): Promise<GameSocket> {
     useGame.getState().receive(update);
   });
   created.on('session:replaced', () => forget('This seat was opened in another tab.'));
+  created.on('watch:ended', () => {
+    if (useOnline.getState().watching) forget(MATCH_OVER);
+  });
   return created;
+}
+
+const MATCH_OVER = 'That match is over.';
+
+/** Whether this tab is playing or watching, as opposed to still at the menu. */
+function isInRoom(): boolean {
+  const { me, watching } = useOnline.getState();
+  return me !== null || watching;
 }
 
 async function request<K extends RequestName>(
@@ -122,7 +147,7 @@ const endsAt = (turnMs: number | null) => (turnMs === null ? null : Date.now() +
 /** Pass the room on to the board. */
 function refresh() {
   const { room, me, connected } = useOnline.getState();
-  if (!me) return;
+  if (!isInRoom()) return;
   if (!room?.game) {
     if (useGame.getState().remote) useGame.getState().leave();
     return;
@@ -143,7 +168,7 @@ function refresh() {
     seats,
     genders,
     deal: [...room.code].reduce((sum, letter) => sum + letter.charCodeAt(0), 0),
-    inControl: connected && !room.seats.find((s) => s.color === me)?.away,
+    inControl: me !== null && connected && !room.seats.find((s) => s.color === me)?.away,
     request: {
       roll: (seq) => request('game:roll', { seq }),
       move: (seq, token) => request('game:move', { seq, token }),
@@ -162,18 +187,27 @@ function enter({ token, color, room }: Session) {
   showRoom(room);
 }
 
+function enterAsViewer(room: RoomView) {
+  sessionStorage.setItem(WATCH_KEY, room.code);
+  useOnline.setState({ watching: true, connected: true, notice: '' });
+  showRoom(room);
+}
+
 /** Drop everything about the room and go back to the menu. */
 function forget(notice: string) {
   sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(WATCH_KEY);
   socket?.disconnect();
   socket = null;
   if (useGame.getState().remote) useGame.getState().leave();
   useOnline.setState({
     room: null,
     me: null,
+    watching: false,
     connected: false,
     busy: false,
     notice,
+    watchable: null,
     turnEndsAt: null,
     startsAt: null,
   });
@@ -192,14 +226,84 @@ async function resume(token: string) {
   useOnline.setState({ busy: false });
 }
 
-async function openRoom<K extends 'room:create' | 'room:join' | 'room:quick'>(event: K, data: RequestInput<K>) {
+/** Return to a match after a refresh or a lost connection. */
+async function watchAgain(code: string) {
+  const reply = await request('room:watch', { code });
+  if (sessionStorage.getItem(WATCH_KEY) !== code) return; // Left while waiting.
+  if (reply.ok) enterAsViewer(reply.data);
+  else if (reply.error === 'NOT_FOUND' || reply.error === 'NOT_PLAYING') forget(MATCH_OVER);
+  else if (reply.error === 'FULL') forget(TOO_MANY_VIEWERS);
+  // A dropped connection retries by itself.
+  else if (socket?.connected) setTimeout(() => void watchAgain(code), 5000);
+  useOnline.setState({ busy: false });
+}
+
+const TOO_MANY_VIEWERS = 'Too many people are watching that match.';
+
+async function openRoom<K extends 'room:create' | 'room:join' | 'room:quick'>(
+  event: K,
+  data: RequestInput<K>,
+) {
   if (useOnline.getState().busy) return;
-  useOnline.setState({ busy: true, notice: '' });
+  useOnline.setState({ busy: true, notice: '', watchable: null });
   const reply = await request(event, data);
   if (reply.ok) {
     enter(reply.data as Session);
     useOnline.setState({ busy: false });
-  } else forget(FAILURE_TEXT[reply.error]);
+    return;
+  }
+  forget(FAILURE_TEXT[reply.error]);
+  if (reply.error === 'STARTED' && 'code' in data) useOnline.setState({ watchable: data.code });
+}
+
+async function openMatch(code: string) {
+  if (useOnline.getState().busy) return;
+  useOnline.setState({ busy: true, notice: '', watchable: null });
+  const reply = await request('room:watch', { code });
+  if (reply.ok) {
+    enterAsViewer(reply.data);
+    useOnline.setState({ busy: false });
+  } else forget(reply.error === 'FULL' ? TOO_MANY_VIEWERS : FAILURE_TEXT[reply.error]);
+}
+
+const hasRoomToRestore = () =>
+  sessionStorage.getItem(SESSION_KEY) !== null || sessionStorage.getItem(WATCH_KEY) !== null;
+
+/** How often to look for new rooms. */
+const LIST_EVERY_MS = 4000;
+
+/**
+ * Keep the lists of open rooms and live matches up to date until the returned function is called.
+ * `onRooms` gets null while the server cannot be reached.
+ */
+export function watchRooms(onRooms: (rooms: RoomList | null) => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  async function look() {
+    // Nobody is reading the list in a hidden tab.
+    if (!document.hidden) {
+      const reply = await request('room:list', {});
+      if (stopped) return;
+      if (reply.ok || reply.error === 'OFFLINE') onRooms(reply.ok ? reply.data : null);
+    }
+    timer = setTimeout(() => void look(), LIST_EVERY_MS);
+  }
+  const lookNow = () => {
+    if (document.hidden) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void look(), 0);
+  };
+  document.addEventListener('visibilitychange', lookNow);
+  void look();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', lookNow);
+    // Leave nothing connected behind, unless a seat or a match being watched depends on it.
+    if (isInRoom() || useOnline.getState().busy || hasRoomToRestore()) return;
+    socket?.disconnect();
+    socket = null;
+  };
 }
 
 async function command<K extends RequestName>(event: K, data: RequestInput<K>) {
@@ -210,17 +314,21 @@ async function command<K extends RequestName>(event: K, data: RequestInput<K>) {
 export const useOnline = create<OnlineStore>(() => ({
   room: null,
   me: null,
+  watching: false,
   connected: false,
   busy: false,
   notice: '',
+  watchable: null,
   turnEndsAt: null,
   startsAt: null,
 
-  create: (name, gender, rules) => openRoom('room:create', { name, gender, rules }),
+  create: (name, gender, rules, listed) =>
+    openRoom('room:create', { name, gender, rules, listed }),
   join: (code, name, gender) => openRoom('room:join', { code, name, gender }),
   quick: (name, gender) => openRoom('room:quick', { name, gender }),
+  watch: openMatch,
   restore: () => {
-    if (socket || !sessionStorage.getItem(SESSION_KEY)) return;
+    if (socket || !hasRoomToRestore()) return;
     useOnline.setState({ busy: true });
     void getSocket();
   },
@@ -228,8 +336,10 @@ export const useOnline = create<OnlineStore>(() => ({
     // Wait for the answer so the seat is given up before the connection closes.
     const leaving = request('room:leave', {});
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(WATCH_KEY);
     void Promise.race([leaving, new Promise((r) => setTimeout(r, 1000))]).then(() => forget(''));
   },
+  setListed: (listed) => void command('room:listed', { listed }),
   setBot: (color, level) => void command('room:bot', { color, level }),
   start: () => void command('room:start', {}),
   toLobby: () => void command('room:lobby', {}),

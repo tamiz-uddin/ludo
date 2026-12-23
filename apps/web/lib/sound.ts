@@ -1,16 +1,69 @@
 import { useSettings } from './settings.ts';
 
-/** Short sounds made in code, so there is nothing to download. */
-export type Sound = 'roll' | 'hop' | 'capture' | 'home' | 'win' | 'turn';
+/** Recordings, and the silence to skip at the start of each, in seconds. */
+const CLIPS = {
+  cry: { url: '/sounds/cry.mp3', skip: 0.2 },
+  manushPannai: { url: '/sounds/manush-pannai.mp3', skip: 0 },
+};
+type Clip = keyof typeof CLIPS;
+
+/** Everything but the recordings is made in code, so there is nothing to download. */
+export type Sound = 'roll' | 'hop' | 'home' | 'win' | 'turn' | Clip;
+
+/**
+ * The sound for a player who has now been captured this many times. After two captures, then after
+ * three more, and so on, it is the long one.
+ */
+export function captureSound(times: number): Clip {
+  return times % 5 === 2 || times % 5 === 0 ? 'manushPannai' : 'cry';
+}
 
 let context: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
+const recordings = new Map<Clip, AudioBuffer>();
+let playing: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 /** Browsers only allow sound after a tap or key press, so call this from one. */
 export function unlockSound() {
   if (!useSettings.getState().sound) return;
-  context ??= new AudioContext();
+  if (!context) {
+    context = new AudioContext();
+    for (const clip of Object.keys(CLIPS) as Clip[]) void load(context, clip);
+  }
   if (context.state !== 'running') void context.resume().catch(() => {});
+}
+
+async function load(ctx: AudioContext, clip: Clip) {
+  try {
+    const response = await fetch(CLIPS[clip].url);
+    if (response.ok) recordings.set(clip, await ctx.decodeAudioData(await response.arrayBuffer()));
+  } catch {
+    // Offline or unreadable. `play` uses a plain sound instead.
+  }
+}
+
+/** Cut off a recording that is still playing. */
+export function stopClip() {
+  if (!playing || !context) return;
+  const { source, gain } = playing;
+  playing = null;
+  // A short fade avoids a click.
+  gain.gain.setTargetAtTime(0, context.currentTime, 0.03);
+  source.stop(context.currentTime + 0.2);
+}
+
+function playClip(ctx: AudioContext, clip: Clip) {
+  stopClip();
+  const buffer = recordings.get(clip);
+  if (!buffer) return tone(ctx, 520, 110, { length: 0.35, volume: 0.2 }, 'sawtooth');
+  const gain = ctx.createGain();
+  gain.gain.value = 0.7;
+  gain.connect(ctx.destination);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(gain);
+  source.start(0, CLIPS[clip].skip);
+  playing = { source, gain };
 }
 
 interface Shape {
@@ -78,13 +131,15 @@ export function play(sound: Sound) {
     case 'hop':
       knock(ctx, 850, { length: 0.05, volume: 0.6 });
       break;
-    case 'capture':
-      tone(ctx, 520, 110, { length: 0.35, volume: 0.2 }, 'sawtooth');
+    case 'cry':
+    case 'manushPannai':
+      playClip(ctx, sound);
       break;
     case 'home':
       tune([523, 659, 784], 0.09, 0.2);
       break;
     case 'win':
+      stopClip();
       tune([523, 659, 784, 1047, 784, 1047], 0.13, 0.22);
       break;
     case 'turn':

@@ -3,7 +3,7 @@ import type { Level } from '@ludo/ai';
 import { COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
 import { GENDERS, animationMs, randomName } from '@ludo/protocol';
-import type { Action, GameUpdate, Gender, RoomView } from '@ludo/protocol';
+import type { Action, GameUpdate, Gender, LiveMatch, OpenRoom, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 
@@ -18,6 +18,9 @@ const FULL_ROOM_MS = 1500;
 
 /** A bot takes over from someone who misses this many turns in a row. */
 const MOST_MISSED = 3;
+
+/** Viewers allowed in one room, since every change is sent to each of them. */
+const MOST_VIEWERS = 50;
 
 /** Shallow enough to take a few milliseconds, since every room shares one thread. */
 const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
@@ -40,6 +43,8 @@ export interface RoomHooks {
   onUpdate: (update: GameUpdate) => void;
   /** Someone lost their seat without asking to leave. */
   onRemoved: (color: Color) => void;
+  /** The match being watched is gone, so viewers should be sent away. */
+  onViewersDone: () => void;
   /** The room is finished with and should be forgotten. */
   onClosed: () => void;
 }
@@ -63,6 +68,8 @@ export class Room {
   private readonly config: RoomConfig;
   private readonly hooks: RoomHooks;
   private readonly seats = new Map<Color, Seat>();
+  /** People watching, by an id the caller chooses. They never keep a room open. */
+  private readonly viewers = new Set<string>();
   private host: Color = 'red';
   private game: GameState | null = null;
   private seq = 0;
@@ -74,16 +81,18 @@ export class Room {
   private startTimer: NodeJS.Timeout | undefined;
   private emptyTimer: NodeJS.Timeout | undefined;
   private closed = false;
+  private listed: boolean;
 
   constructor(
     code: string,
     rules: Rules,
     config: RoomConfig,
     hooks: RoomHooks,
-    isPublic = false,
+    { isPublic = false, listed = isPublic }: { isPublic?: boolean; listed?: boolean } = {},
   ) {
     this.code = code;
     this.isPublic = isPublic;
+    this.listed = listed;
     this.rules = rules;
     this.config = config;
     this.hooks = hooks;
@@ -94,6 +103,7 @@ export class Room {
       code: this.code,
       host: this.host,
       isPublic: this.isPublic,
+      listed: this.listed,
       startMs: this.startAt === null ? null : Math.max(0, this.startAt - Date.now()),
       rules: this.rules,
       seats: COLORS.flatMap((c) => this.seats.get(c) ?? []).map(
@@ -106,6 +116,7 @@ export class Room {
           away,
         }),
       ),
+      viewers: this.viewers.size,
       game: this.game,
       seq: this.seq,
       turnMs: this.turnMs(),
@@ -114,7 +125,63 @@ export class Room {
 
   /** Whether a quick match can add someone here. */
   get isGathering(): boolean {
-    return this.isPublic && !this.game && !this.closed && this.seats.size < SEAT_ORDER.length;
+    return this.isPublic && this.hasSpace;
+  }
+
+  private get hasSpace(): boolean {
+    return !this.game && !this.closed && this.seats.size < SEAT_ORDER.length;
+  }
+
+  /** What strangers see of this room, or null if it is not for them to join. */
+  openRoom(): OpenRoom | null {
+    const host = this.seats.get(this.host);
+    // Without its host, a room would leave strangers waiting.
+    if (!this.listed || !this.hasSpace || !host?.connected) return null;
+    return {
+      code: this.code,
+      hostName: host.name,
+      quick: this.isPublic,
+      taken: COLORS.filter((c) => this.seats.has(c)),
+    };
+  }
+
+  /** What strangers see of the match here, or null if there is none for them to watch. */
+  liveMatch(): LiveMatch | null {
+    if (!this.listed || this.closed || !this.game || this.game.phase === 'over') return null;
+    if (!this.people().some((s) => s.connected)) return null;
+    return {
+      code: this.code,
+      players: COLORS.flatMap((c) => this.seats.get(c) ?? []).map(({ color, name }) => ({
+        color,
+        name,
+      })),
+      viewers: this.viewers.size,
+    };
+  }
+
+  addViewer(id: string) {
+    if (this.closed) throw new RequestError('NOT_FOUND');
+    if (!this.game) throw new RequestError('NOT_PLAYING');
+    if (this.viewers.has(id)) return;
+    if (this.viewers.size >= MOST_VIEWERS) throw new RequestError('FULL');
+    this.viewers.add(id);
+    this.changed();
+  }
+
+  removeViewer(id: string) {
+    if (this.viewers.delete(id)) this.changed();
+  }
+
+  private sendViewersAway() {
+    if (this.viewers.size === 0) return;
+    this.viewers.clear();
+    this.hooks.onViewersDone();
+  }
+
+  setListed(by: Color, listed: boolean) {
+    this.requireHost(by);
+    this.listed = listed;
+    this.changed();
   }
 
   /** Seat a person, who starts out connected. */
@@ -183,6 +250,7 @@ export class Room {
     if (this.game?.phase !== 'over') throw new RequestError('NOT_ALLOWED');
     this.game = null;
     this.seq++;
+    this.sendViewersAway();
     for (const seat of this.people()) {
       seat.away = false;
       if (!seat.connected) this.freeSeatLater(seat);
@@ -260,6 +328,7 @@ export class Room {
     clearTimeout(this.emptyTimer);
     clearTimeout(this.startTimer);
     for (const seat of this.seats.values()) clearTimeout(seat.lobbyTimer);
+    this.sendViewersAway();
     this.hooks.onClosed();
   }
 

@@ -21,7 +21,9 @@ function PlayerChip({ color }: { color: Color }) {
   const active = game.phase !== 'over' && game.current === color;
   const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
   const you = useOnline((s) => s.me === color);
-  const region = useGame((s) => starFor(color, s.genders[color], game.captures[color], s.deal).region);
+  const genders = useGame((s) => s.genders);
+  const deal = useGame((s) => s.deal);
+  const { file, region } = starFor(color, genders[color], game.captures[color], deal);
   const home = game.tokens[color].filter((p) => p === HOME).length;
   const notes = [
     seat !== 'person' && LEVEL_LABEL[seat],
@@ -32,7 +34,7 @@ function PlayerChip({ color }: { color: Color }) {
   return (
     <li
       aria-current={active || undefined}
-      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2"
+      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl p-2 sm:gap-3 sm:pr-3"
     >
       {/* Lights up on this player's turn. Fading a layer is smoother than changing its shadow. */}
       <span
@@ -40,25 +42,36 @@ function PlayerChip({ color }: { color: Color }) {
         className={`pointer-events-none absolute inset-0 rounded-xl transition-opacity duration-300 ${active ? '' : 'opacity-0'}`}
         style={{ boxShadow: `inset 0 0 0 2px ${hex}, 0 0 22px -2px ${hex}` }}
       />
-      <Badge
-        color={color}
-        className={`size-9 transition-transform duration-300 ease-spring ${active ? 'scale-110' : ''}`}
-      />
-      <span className="min-w-0 leading-tight">
+      <span className="relative shrink-0">
+        {/* Already loaded for the board. The key makes a new star pop in. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          key={file}
+          src={`/board/${file}`}
+          alt=""
+          width={48}
+          height={48}
+          draggable={false}
+          className="size-10 animate-pop rounded-lg object-cover sm:size-12 short:size-10"
+          style={{ boxShadow: `0 0 0 2px ${hex}` }}
+        />
+        <Badge color={color} className="absolute -right-1.5 -bottom-1.5 size-5 rounded-md" />
+      </span>
+      <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate font-semibold">
           {name}
           {you && <span className="sr-only"> (you)</span>}
         </span>
-        <span className="block text-xs whitespace-nowrap text-muted">
+        <span className="block text-xs text-muted short:truncate">
           {[...notes, region].join(', ')}
           <span className="sr-only">, </span>
           <span className="sr-only">{home}/4 home</span>
         </span>
-        <span aria-hidden className="mt-1 flex gap-1">
+        <span aria-hidden className="mt-1.5 flex gap-1 short:mt-1">
           {[0, 1, 2, 3].map((i) => (
             <span
               key={i}
-              className={`size-2 rounded-full transition-all duration-500 ease-spring ${i < home ? 'scale-125' : 'bg-white/20'}`}
+              className={`h-1.5 max-w-6 flex-1 rounded-full transition-colors duration-500 ${i < home ? '' : 'bg-white/15'}`}
               style={i < home ? { background: hex, boxShadow: `0 0 6px ${hex}` } : undefined}
             />
           ))}
@@ -76,6 +89,7 @@ function Results() {
   const isOnline = useGame((s) => s.remote !== null);
   const isHost = useOnline((s) => s.room?.host === s.me);
   const isPublic = useOnline((s) => s.room?.isPublic ?? false);
+  const watching = useOnline((s) => s.watching);
   const mySeat = useOnline((s) => s.room?.seats.find((p) => p.color === s.me));
   const busy = useOnline((s) => s.busy);
   const primary = 'key flex-1 py-3';
@@ -106,7 +120,7 @@ function Results() {
           <p className="mt-5 text-muted">Waiting for the host to play again.</p>
         )}
         <div className="mt-6 flex gap-3">
-          {isOnline && isPublic && (
+          {isOnline && isPublic && !watching && (
             <button
               type="button"
               autoFocus
@@ -119,7 +133,7 @@ function Results() {
           )}
           {isOnline && (isPublic || !isHost) ? (
             <button type="button" onClick={online.leave} className={secondary}>
-              Leave room
+              {watching ? 'Stop watching' : 'Leave room'}
             </button>
           ) : (
             <>
@@ -175,6 +189,51 @@ function OnlineBanner() {
   );
 }
 
+/** The full circle. Longer turns, set on the server, stay full until this much is left. */
+const RING_SECONDS = 10;
+
+/** Time left to play, as a number in a ring that empties. */
+function Countdown({ seconds, hex }: { seconds: number; hex: string }) {
+  const urgent = seconds <= 3;
+  return (
+    <p className="relative grid size-11 shrink-0 place-items-center tabular-nums">
+      <svg aria-hidden viewBox="0 0 44 44" className="absolute inset-0 -rotate-90" fill="none">
+        <circle cx="22" cy="22" r="19" strokeWidth="4" className="stroke-white/12" />
+        <circle
+          cx="22"
+          cy="22"
+          r="19"
+          strokeWidth="4"
+          strokeLinecap="round"
+          pathLength={RING_SECONDS}
+          strokeDasharray={`${Math.min(seconds, RING_SECONDS)} ${RING_SECONDS * 2}`}
+          stroke={urgent ? 'var(--color-cream)' : hex}
+          className="transition-[stroke-dasharray,stroke] duration-1000 ease-linear"
+        />
+      </svg>
+      <span key={urgent ? seconds : 'calm'} className={`font-bold ${urgent ? 'animate-pop text-lg' : ''}`}>
+        {seconds}
+      </span>
+      <span className="sr-only"> seconds left</span>
+    </p>
+  );
+}
+
+/** How many people are watching, for the players as well as the viewers. */
+function Viewers() {
+  const watching = useOnline((s) => s.watching);
+  const viewers = useOnline((s) => s.room?.viewers ?? 0);
+  if (viewers === 0) return null;
+  return (
+    <p className="mt-2 text-right text-sm text-muted">
+      {watching && <span className="block font-semibold text-brass">Watching</span>}
+      <span className="block tabular-nums">
+        {viewers} {viewers === 1 ? 'viewer' : 'viewers'}
+      </span>
+    </p>
+  );
+}
+
 function Controls() {
   const game = useGame((s) => s.game)!;
   const canAct = useGame(selectCanAct);
@@ -199,13 +258,17 @@ function Controls() {
   }, [roll, move]);
 
   const online = useGame((s) => s.remote !== null);
+  const watching = useOnline((s) => s.watching);
   const onlineEndsAt = useOnline((s) => s.turnEndsAt);
   const autoPlayAt = useAutoPlay();
   const seconds = useSecondsLeft(online ? onlineEndsAt : autoPlayAt);
   const showTime = seconds !== null && game.phase !== 'over';
   let prompt = '';
-  if (canRoll) prompt = `${names[game.current]} to roll. Tap the dice.`;
-  else if (moves.length > 1) prompt = 'Tap a token to move it.';
+  let hint = '';
+  if (canRoll) {
+    prompt = `${names[game.current]} to roll.`;
+    hint = 'Tap the dice.';
+  } else if (moves.length > 1) hint = 'Tap a token to move it.';
   else if ((botTurn || online) && game.phase !== 'over' && message === '') {
     prompt = `${names[game.current]} is playing.`;
   }
@@ -214,45 +277,44 @@ function Controls() {
   return (
     <section
       aria-label="Turn"
-      className="relative col-span-2 flex min-h-12 items-start justify-center gap-3 px-3 text-center wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:justify-start wide:text-left lg:text-lg"
+      className="relative col-span-2 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:items-start wide:short:col-start-3 wide:short:items-end wide:short:pb-3"
     >
-      <p role="status">
-        <span key={`${message}${prompt}`} className="block animate-rise">
-          {message} {prompt && <span className="text-muted">{prompt}</span>}
-        </span>
-      </p>
-      {showTime && (
-        <p className={`shrink-0 tabular-nums ${seconds <= 5 ? 'font-bold' : 'text-muted'}`}>
-          {seconds}
-          <span aria-hidden> s</span>
-          <span className="sr-only"> seconds left</span>
+      <div className="flex min-w-0 items-center gap-3 wide:surface wide:min-h-16 wide:w-full wide:rounded-xl wide:px-3 wide:py-2.5 wide:short:flex-col wide:short:text-center">
+        {showTime && <Countdown seconds={seconds} hex={PLAYER_STYLE[game.current].hex} />}
+        <p role="status" className="min-w-0 leading-snug">
+          <span key={`${message}${prompt}${hint}`} className="block animate-rise">
+            {[message, prompt].filter(Boolean).join(' ')}{' '}
+            {hint && <span className="text-muted wide:block wide:text-sm">{hint}</span>}
+          </span>
         </p>
-      )}
-      {/* Playing is by tapping the board. These serve keyboards and screen readers, and show on focus. */}
-      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-full focus-within:z-10 focus-within:flex focus-within:gap-2">
-        {moves.length > 0 ? (
-          moves.map((m) => (
-            <button
-              key={m.token}
-              type="button"
-              onClick={() => move(m.token)}
-              aria-label={`Move token ${m.token + 1}, ${whereIs(m.from)}${m.captures.length > 0 ? ', captures' : ''}`}
-              className={button}
-            >
-              {m.token + 1}
-            </button>
-          ))
-        ) : (
-          <button
-            type="button"
-            onClick={() => roll()}
-            aria-disabled={!canRoll}
-            className={`${button} aria-disabled:opacity-40`}
-          >
-            Roll
-          </button>
-        )}
       </div>
+      {/* Playing is by tapping the board. These serve keyboards and screen readers, and show on focus. */}
+      {!watching && (
+        <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-full focus-within:z-10 focus-within:flex focus-within:gap-2">
+          {moves.length > 0 ? (
+            moves.map((m) => (
+              <button
+                key={m.token}
+                type="button"
+                onClick={() => move(m.token)}
+                aria-label={`Move token ${m.token + 1}, ${whereIs(m.from)}${m.captures.length > 0 ? ', captures' : ''}`}
+                className={button}
+              >
+                {m.token + 1}
+              </button>
+            ))
+          ) : (
+            <button
+              type="button"
+              onClick={() => roll()}
+              aria-disabled={!canRoll}
+              className={`${button} aria-disabled:opacity-40`}
+            >
+              Roll
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -271,6 +333,7 @@ export function Hud({ children }: { children: ReactNode }) {
       </header>
       <div className="p-3 wide:col-start-3 wide:row-start-1 wide:justify-self-end">
         <Menu />
+        <Viewers />
       </div>
       <Controls />
       <div className="relative col-span-2 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">

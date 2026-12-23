@@ -13,17 +13,19 @@ function setup(...dice: number[]) {
   const removed: Color[] = [];
   let last: RoomView | undefined;
   const onClosed = vi.fn();
+  const onViewersDone = vi.fn();
   const room = new Room('ABCDE', DEFAULT_RULES, DEFAULT_CONFIG, {
     rollDie: () => dice.shift() ?? 1,
     onState: (view) => (last = view),
     onUpdate: (update) => updates.push(update),
     onRemoved: (color) => removed.push(color),
+    onViewersDone,
     onClosed,
   });
   room.join('A');
   room.join('B');
   const seat = (color: Color) => room.view().seats.find((s) => s.color === color);
-  return { room, updates, removed, onClosed, seat, lastState: () => last! };
+  return { room, updates, removed, onClosed, onViewersDone, seat, lastState: () => last! };
 }
 
 function refused(code: string, run: () => void) {
@@ -98,9 +100,10 @@ describe('quick match', () => {
       onState: () => {},
       onUpdate: () => {},
       onRemoved: (color: Color) => removed.push(color),
+      onViewersDone: () => {},
       onClosed: () => {},
     };
-    const room = new Room('ABCDE', DEFAULT_RULES, DEFAULT_CONFIG, hooks, true);
+    const room = new Room('ABCDE', DEFAULT_RULES, DEFAULT_CONFIG, hooks, { isPublic: true });
     room.join('A');
     return { room, removed };
   }
@@ -279,5 +282,83 @@ describe('play', () => {
     refused('NOT_ALLOWED', () => room.toLobby('red'));
     expect(lastState().game!.phase).toBe('roll');
     expect(lastState().seq).toBe(updates.at(-1)!.seq + 2);
+  });
+});
+
+describe('open rooms', () => {
+  it('shows a room only once its host lists it', () => {
+    const { room } = setup();
+    expect(room.openRoom()).toBeNull();
+    refused('NOT_HOST', () => room.setListed('yellow', true));
+    room.setListed('red', true);
+    expect(room.openRoom()).toEqual({
+      code: 'ABCDE',
+      hostName: 'A',
+      quick: false,
+      taken: ['red', 'yellow'],
+    });
+    room.setListed('red', false);
+    expect(room.openRoom()).toBeNull();
+  });
+
+  it('hides a room that is full, playing or without its host', () => {
+    const { room } = setup();
+    room.setListed('red', true);
+    room.setConnected('red', false);
+    expect(room.openRoom()).toBeNull();
+    room.setConnected('red', true);
+    room.setBot('red', 'green', 'easy');
+    room.setBot('red', 'blue', 'easy');
+    expect(room.openRoom()).toBeNull();
+    room.setBot('red', 'blue', null);
+    expect(room.openRoom()).not.toBeNull();
+    room.start('red');
+    expect(room.openRoom()).toBeNull();
+    room.close();
+  });
+});
+
+describe('viewers', () => {
+  it('can watch only while there is a match, and never keep the room open', () => {
+    const { room, onClosed, onViewersDone } = setup();
+    refused('NOT_PLAYING', () => room.addViewer('v'));
+    room.start('red');
+    room.addViewer('v');
+    room.addViewer('v');
+    expect(room.view().viewers).toBe(1);
+    room.removeViewer('v');
+    expect(room.view().viewers).toBe(0);
+    room.addViewer('w');
+    room.leave('red');
+    room.leave('yellow');
+    expect(onViewersDone).toHaveBeenCalledOnce();
+    expect(onClosed).toHaveBeenCalledOnce();
+    refused('NOT_FOUND', () => room.addViewer('v'));
+  });
+
+  it('are limited in number', () => {
+    const { room } = setup();
+    room.start('red');
+    for (let i = 0; i < 50; i++) room.addViewer(`v${i}`);
+    refused('FULL', () => room.addViewer('one more'));
+    room.close();
+  });
+
+  it('find only matches the host has listed', () => {
+    const { room } = setup();
+    room.setListed('red', true);
+    expect(room.liveMatch()).toBeNull();
+    room.start('red');
+    expect(room.liveMatch()).toEqual({
+      code: 'ABCDE',
+      players: [
+        { color: 'red', name: 'A' },
+        { color: 'yellow', name: 'B' },
+      ],
+      viewers: 0,
+    });
+    room.setListed('red', false);
+    expect(room.liveMatch()).toBeNull();
+    room.close();
   });
 });

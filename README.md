@@ -59,6 +59,14 @@ not a serverless one.
 Quick match seats strangers together with the default rules. The game starts 10 seconds after a second
 person joins, or almost at once when all four seats fill. It never adds bots to fill empty seats.
 
+A room you create is private: only people with its link or code can join. Its host can also show it under Open rooms, where
+anyone can join while a seat is free. Quick matches that are still gathering appear there too. The list shows the host's
+name and refreshes every few seconds.
+
+Anyone can watch a match without a seat. Quick matches, and rooms shown under Open rooms, appear under Live matches while
+they are being played. A private match can be watched only by someone with its link or code. Everyone in the room sees how
+many viewers there are, up to 50. Viewers are sent away when the room closes or its host changes the players.
+
 A player has 10 seconds to roll or move before it is done for them, or 5 while offline. After three misses in a row, or
 while they are offline, a bot plays for them until they come back.
 

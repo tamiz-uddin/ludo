@@ -25,7 +25,8 @@ type Actor = 'person' | 'bot';
 
 /** Set while the server runs the game. This device then only asks and animates. */
 export interface Remote {
-  readonly me: Color;
+  /** Null for someone who is only watching. */
+  readonly me: Color | null;
   /** Number of the last update received. Later ones in `queue` are not yet shown. */
   readonly seq: number;
   readonly queue: readonly GameUpdate[];
@@ -43,7 +44,7 @@ export interface RemoteRequest {
 }
 
 export interface RemoteSync {
-  me: Color;
+  me: Color | null;
   seq: number;
   game: GameState;
   names: Names;

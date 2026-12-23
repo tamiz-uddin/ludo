@@ -15,9 +15,17 @@ const GRAPHICS_LABEL: Record<Graphics, string> = {
 
 function Leave() {
   const online = useGame((s) => s.remote !== null);
+  const watching = useOnline((s) => s.watching);
   const [asking, setAsking] = useState(false);
   const leave = online ? useOnline.getState().leave : useGame.getState().leave;
   const style = 'key-quiet w-full px-3 py-2.5';
+  if (watching) {
+    return (
+      <button type="button" className={style} onClick={leave}>
+        Stop watching
+      </button>
+    );
+  }
   if (!asking) {
     return (
       <button type="button" className={style} onClick={() => setAsking(true)}>

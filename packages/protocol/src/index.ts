@@ -56,15 +56,22 @@ const rules = z.strictObject({
 const gender = z.enum(GENDERS);
 
 export const requests = {
-  'room:create': z.strictObject({ name, gender, rules }),
+  /** With `listed`, strangers can find the room and join it. */
+  'room:create': z.strictObject({ name, gender, rules, listed: z.boolean().default(false) }),
   'room:join': z.strictObject({ code, name, gender }),
   /** Join strangers in a public room, opening one if none is waiting. */
   'room:quick': z.strictObject({ name, gender }),
+  /** Public rooms with a seat free, and public matches to watch. */
+  'room:list': z.strictObject({}),
+  /** Watch a match without playing. Private ones need their code, as joining does. */
+  'room:watch': z.strictObject({ code }),
   /** Return to a seat after losing the connection. */
   'room:resume': z.strictObject({ token: z.string().length(43) }),
   'room:leave': z.strictObject({}),
   /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. */
   'room:bot': z.strictObject({ color, level: z.enum(LEVELS).nullable() }),
+  /** Host only: show the room to strangers, or hide it again. */
+  'room:listed': z.strictObject({ listed: z.boolean() }),
   /** Host only: start the first game, or another once a game is over. */
   'room:start': z.strictObject({}),
   /** Host only: go back to the lobby once a game is over, to change who is playing. */
@@ -85,6 +92,7 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'FULL'
   | 'STARTED'
+  | 'NOT_PLAYING'
   | 'NOT_IN_ROOM'
   | 'NOT_HOST'
   | 'NEED_PLAYERS'
@@ -112,16 +120,42 @@ export interface RoomView {
   host: Color;
   /** A quick match: it starts by itself, and nobody is in charge of it. */
   isPublic: boolean;
+  /** Strangers can find this room in the list. Always true for a quick match. */
+  listed: boolean;
   /** Time until a public room starts, or null while it needs more players. */
   startMs: number | null;
   rules: Rules;
   seats: SeatView[];
+  /** How many people are watching without playing. */
+  viewers: number;
   /** Null in the lobby. */
   game: GameState | null;
   /** Goes up by one with every game change. */
   seq: number;
   /** Time left for the current turn, or null when no person is on the clock. */
   turnMs: number | null;
+}
+
+/** What strangers see of a room they could join. */
+export interface OpenRoom {
+  code: string;
+  hostName: string;
+  /** A quick match, which starts by itself. */
+  quick: boolean;
+  /** Seats already taken, by people or bots. */
+  taken: Color[];
+}
+
+/** What strangers see of a match they could watch. */
+export interface LiveMatch {
+  code: string;
+  players: { color: Color; name: string }[];
+  viewers: number;
+}
+
+export interface RoomList {
+  open: OpenRoom[];
+  live: LiveMatch[];
 }
 
 export type Action =
@@ -147,6 +181,8 @@ interface Responses {
   'room:create': Session;
   'room:join': Session;
   'room:quick': Session;
+  'room:list': RoomList;
+  'room:watch': RoomView;
   'room:resume': Session;
 }
 
@@ -162,4 +198,6 @@ export interface ServerEvents {
   'game:update': (update: GameUpdate) => void;
   /** The same seat was opened somewhere else, so this connection is closing. */
   'session:replaced': () => void;
+  /** To viewers: there is nothing more to watch in this room. */
+  'watch:ended': () => void;
 }
