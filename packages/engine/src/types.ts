@@ -38,6 +38,8 @@ export interface GameState {
   readonly consecutiveSixes: number;
   /** Rolls each colour has made since its last six. */
   readonly sinceSix: Readonly<Record<Color, number>>;
+  /** Moves each colour has made that captured. */
+  readonly captures: Readonly<Record<Color, number>>;
   /** Finishing order, winner first. */
   readonly ranking: readonly Color[];
 }

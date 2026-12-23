@@ -1,6 +1,6 @@
 'use client';
 
-import { legalMoves } from '@ludo/engine';
+import { COLORS, legalMoves } from '@ludo/engine';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Group, Vector3 } from 'three';
@@ -18,6 +18,7 @@ import { Halo } from './Halo.tsx';
 import { Lighting } from './Lighting.tsx';
 import { Token } from './Token.tsx';
 import { TurnGlow } from './TurnGlow.tsx';
+import { YardPhoto } from './YardPhoto.tsx';
 
 /** Draw a frame whenever the game changes. Otherwise nothing moves, which saves battery. */
 function WakeOnChange() {
@@ -112,6 +113,9 @@ export function Scene() {
       <Lighting />
       <group ref={stage}>
         <Board />
+        {COLORS.map((color) => (
+          <YardPhoto key={color} color={color} />
+        ))}
         <TurnGlow />
         <Pieces />
         <Effects stage={stage} />

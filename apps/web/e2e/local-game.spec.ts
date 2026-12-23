@@ -80,7 +80,7 @@ test.describe('with reduced motion', () => {
     await page.goto('/');
     await page.getByLabel('Yellow player').selectOption('expert');
     await page.getByRole('button', { name: 'Start game' }).click();
-    await expect(page.locator('header')).toContainText('Expert, 0/4 home');
+    await expect(page.locator('header')).toContainText(/Expert, Bangladesh, 0\/4 home/);
 
     await playToEnd(page);
     await expect(page.getByRole('heading', { name: / wins$/ })).toBeVisible();

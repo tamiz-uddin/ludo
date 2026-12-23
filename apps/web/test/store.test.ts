@@ -2,7 +2,7 @@ import { applyMove, applyRoll, createGame, dieChances } from '@ludo/engine';
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
-import { selectCanAct, selectOnlyMove, useGame } from '../lib/store.ts';
+import { DEFAULT_GENDERS, selectCanAct, selectOnlyMove, useGame } from '../lib/store.ts';
 
 const names = { red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
 const store = () => useGame.getState();
@@ -172,6 +172,8 @@ describe('online play', () => {
       game: createGame(['red', 'yellow']),
       names,
       seats,
+      genders: DEFAULT_GENDERS,
+      deal: 0,
       inControl: true,
       request,
       ...extra,

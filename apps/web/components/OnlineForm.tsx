@@ -3,9 +3,11 @@
 import { DEFAULT_RULES } from '@ludo/engine';
 import type { Rules } from '@ludo/engine';
 import { CODE_LENGTH, randomName } from '@ludo/protocol';
+import type { Gender } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useOnline } from '../lib/online.ts';
+import { GenderField } from './GenderField.tsx';
 import { RulesFields } from './RulesFields.tsx';
 
 const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
@@ -18,6 +20,7 @@ export function OnlineForm({ invite }: { invite: string }) {
   const [name, setName] = useState('');
   // After the first render, because the server cannot know which name will be picked.
   useEffect(() => setName((typed) => typed || randomName()), []);
+  const [gender, setGender] = useState<Gender>('man');
   const [code, setCode] = useState(invite);
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
 
@@ -25,7 +28,7 @@ export function OnlineForm({ invite }: { invite: string }) {
 
   function submitJoin(event: FormEvent) {
     event.preventDefault();
-    if (named && code.trim() && !busy) void join(code, name);
+    if (named && code.trim() && !busy) void join(code, name, gender);
   }
 
   return (
@@ -46,12 +49,20 @@ export function OnlineForm({ invite }: { invite: string }) {
         </span>
       </label>
 
+      <div>
+        <GenderField label="You are a" name="gender" value={gender} onChange={setGender} />
+        <p className="mt-1.5 text-sm text-muted">
+          Men get actresses in their yard, and women get actors. Each capture brings a new star from
+          the next country.
+        </p>
+      </div>
+
       {!invite && (
         <div>
           <button
             type="button"
             disabled={!named || busy}
-            onClick={() => void quick(name)}
+            onClick={() => void quick(name, gender)}
             className="key w-full py-3.5 text-lg"
           >
             Quick match
@@ -92,7 +103,7 @@ export function OnlineForm({ invite }: { invite: string }) {
           <button
             type="button"
             disabled={!named || busy}
-            onClick={() => void create(name, rules)}
+            onClick={() => void create(name, gender, rules)}
             className="key-quiet w-full py-3 text-lg"
           >
             Create a room

@@ -1,9 +1,8 @@
-import { useThree } from '@react-three/fiber';
 import { memo, useEffect, useMemo } from 'react';
 import { CanvasTexture, ExtrudeGeometry, Path, SRGBColorSpace, Shape, ShapeGeometry } from 'three';
 import type { BufferGeometry } from 'three';
 import { selectLow, useSettings } from '../../lib/settings.ts';
-import { PICTURE_SIZE, addPhotos, paintBoard } from './boardPicture.ts';
+import { PICTURE_SIZE, paintBoard } from './boardPicture.ts';
 import { tableShadow, wood } from './textures.ts';
 
 /** Height of the surface that tokens stand on. */
@@ -49,7 +48,6 @@ function inlayShape(): BufferGeometry {
 /** The printed board in a walnut frame with a brass inlay. The print is one flat picture. */
 export const Board = memo(function Board() {
   const low = useSettings(selectLow);
-  const invalidate = useThree((s) => s.invalidate);
   const frame = useMemo(frameShape, []);
   const inlay = useMemo(inlayShape, []);
   const picture = useMemo(() => {
@@ -59,18 +57,7 @@ export const Board = memo(function Board() {
     return texture;
   }, [low]);
 
-  useEffect(() => {
-    let current = true;
-    void addPhotos(picture.image).then(() => {
-      if (!current) return;
-      picture.needsUpdate = true;
-      invalidate();
-    });
-    return () => {
-      current = false;
-      picture.dispose();
-    };
-  }, [picture, invalidate]);
+  useEffect(() => () => picture.dispose(), [picture]);
 
   return (
     <>

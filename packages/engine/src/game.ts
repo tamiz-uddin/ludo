@@ -27,6 +27,7 @@ export function createGame(colors: readonly Color[], rules: Partial<Rules> = {})
     die: null,
     consecutiveSixes: 0,
     sinceSix: { red: 0, green: 0, yellow: 0, blue: 0 },
+    captures: { red: 0, green: 0, yellow: 0, blue: 0 },
     ranking: [],
   };
 }
@@ -136,7 +137,11 @@ export function applyMove(state: GameState, token: number): Result {
   for (const hit of move.captures) tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);
 
   const events: GameEvent[] = [{ type: 'moved', move }];
-  const moved: GameState = { ...state, tokens };
+  const captures =
+    move.captures.length > 0
+      ? { ...state.captures, [color]: state.captures[color] + 1 }
+      : state.captures;
+  const moved: GameState = { ...state, tokens, captures };
 
   if (tokens[color].every((p) => p === HOME)) {
     let ranking = [...state.ranking, color];

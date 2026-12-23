@@ -1,5 +1,4 @@
 import { COLORS, HOME, ringIndex } from '@ludo/engine';
-import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RING, placements, route, spot, yardCentre } from '../lib/layout.ts';
 import type { Point } from '../lib/layout.ts';
@@ -61,10 +60,6 @@ describe('board layout', () => {
         expect(below + 0.45).toBeLessThan(2.02);
       }
     }
-  });
-
-  it.each(COLORS)('has a photo for the %s yard', (color) => {
-    expect(existsSync(new URL(`../public/board/${color}.webp`, import.meta.url))).toBe(true);
   });
 
   it('releases a token in one hop', () => {

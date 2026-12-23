@@ -2,10 +2,16 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_RULES, rollFrom } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
 import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
-import type { GameUpdate, RoomView } from '@ludo/protocol';
+import type { GameUpdate, Gender, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 import { Room } from './room.ts';
+
+/** Someone asking for a seat. */
+export interface Person {
+  readonly name: string;
+  readonly gender: Gender;
+}
 
 export interface Entry {
   readonly token: string;
@@ -38,12 +44,12 @@ export class Registry {
   }
 
   /** Seat someone with strangers who are waiting, or start waiting. */
-  quick(name: string): Entry {
+  quick(person: Person): Entry {
     const waiting = [...this.rooms.values()].find((room) => room.isGathering);
-    return waiting ? this.seat(waiting, name) : this.create(name, DEFAULT_RULES, true);
+    return waiting ? this.seat(waiting, person) : this.create(person, DEFAULT_RULES, true);
   }
 
-  create(name: string, rules: Rules, isPublic = false): Entry {
+  create(person: Person, rules: Rules, isPublic = false): Entry {
     if (this.rooms.size >= this.config.maxRooms) throw new RequestError('SERVER_BUSY');
     const code = this.newCode();
     const room: Room = new Room(code, rules, this.config, {
@@ -57,13 +63,13 @@ export class Registry {
       },
     }, isPublic);
     this.rooms.set(code, room);
-    return this.seat(room, name);
+    return this.seat(room, person);
   }
 
-  join(code: string, name: string): Entry {
+  join(code: string, person: Person): Entry {
     const room = this.rooms.get(code);
     if (!room) throw new RequestError('NOT_FOUND');
-    return this.seat(room, name);
+    return this.seat(room, person);
   }
 
   find(token: string): Entry {
@@ -81,8 +87,8 @@ export class Registry {
     for (const room of [...this.rooms.values()]) room.close();
   }
 
-  private seat(room: Room, name: string): Entry {
-    const color = room.join(name);
+  private seat(room: Room, person: Person): Entry {
+    const color = room.join(person.name, person.gender);
     const entry = { token: randomBytes(32).toString('base64url'), room, color };
     this.entries.set(entry.token, entry);
     return entry;

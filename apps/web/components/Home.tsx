@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { OnlineForm } from './OnlineForm.tsx';
@@ -49,6 +50,11 @@ export function Home({ invite }: { invite: string }) {
           {online ? <OnlineForm invite={invite} /> : <SetupForm />}
         </div>
       </div>
+      <p className="mt-6 text-center text-sm">
+        <Link href="/credits" className="text-muted underline underline-offset-4 hover:text-cream">
+          Photo credits
+        </Link>
+      </p>
     </main>
   );
 }

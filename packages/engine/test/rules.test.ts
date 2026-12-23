@@ -99,11 +99,13 @@ describe('captures', () => {
       type: 'moved',
       move: { captures: [{ color: 'yellow', token: 0 }] },
     });
+    expect(result.state.captures).toEqual({ red: 1, green: 0, yellow: 0, blue: 0 });
   });
 
   it('captures a whole stack when blocks are off', () => {
     const state = play(setup({ red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }), 2, 0);
     expect(state.tokens.yellow).toEqual([-1, -1, -1, -1]);
+    expect(state.captures.red).toBe(1);
   });
 
   it('does not capture on a safe square', () => {

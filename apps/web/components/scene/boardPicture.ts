@@ -9,11 +9,9 @@ export const PICTURE_SIZE = 15.7;
 
 const CARD = '#fffdf6';
 const INK = '#3d3a35';
-const PHOTO_SIZE = 4.9;
+export const PHOTO_SIZE = 4.9;
 
 type Context = CanvasRenderingContext2D;
-
-const photoUrl = (color: Color) => `/board/${color}.webp`;
 
 function square(ctx: Context, [x, z]: Point, size: number, fill: string, line = 0) {
   ctx.fillStyle = fill;
@@ -127,18 +125,15 @@ function paintHome(ctx: Context) {
   ctx.strokeRect(-1.5, -1.5, 3, 3);
 }
 
-function paintYard(ctx: Context, color: Color, photo?: HTMLImageElement) {
+function paintYard(ctx: Context, color: Color) {
   const centre = yardCentre(color);
   const { hex } = PLAYER_STYLE[color];
   square(ctx, centre, 6, hex, 0.04);
   square(ctx, centre, PHOTO_SIZE + 0.2, CARD);
   square(ctx, centre, PHOTO_SIZE, pale(hex), 0.04);
-  if (!photo) return;
-  const [x, z] = centre;
-  ctx.drawImage(photo, x - PHOTO_SIZE / 2, z - PHOTO_SIZE / 2, PHOTO_SIZE, PHOTO_SIZE);
 }
 
-/** Paint the board like a printed card one. Photos are added by `addPhotos`. */
+/** Paint the board like a printed card one. `YardPhoto` lays the photos on top. */
 export function paintBoard(pixels: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = pixels;
@@ -154,21 +149,4 @@ export function paintBoard(pixels: number): HTMLCanvasElement {
   paintHome(ctx);
   for (const color of COLORS) paintYard(ctx, color);
   return canvas;
-}
-
-/** Load the yard photos and paint them in. A missing photo leaves its yard plain. */
-export async function addPhotos(canvas: HTMLCanvasElement): Promise<void> {
-  const ctx = canvas.getContext('2d')!;
-  await Promise.all(
-    COLORS.map(async (color) => {
-      const photo = new Image();
-      photo.src = photoUrl(color);
-      try {
-        await photo.decode();
-      } catch {
-        return;
-      }
-      paintYard(ctx, color, photo);
-    }),
-  );
 }

@@ -2,8 +2,8 @@ import { chooseMove } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
 import { COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
-import { animationMs, randomName } from '@ludo/protocol';
-import type { Action, GameUpdate, RoomView } from '@ludo/protocol';
+import { GENDERS, animationMs, randomName } from '@ludo/protocol';
+import type { Action, GameUpdate, Gender, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 
@@ -25,6 +25,7 @@ const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
 interface Seat {
   readonly color: Color;
   readonly name: string;
+  readonly gender: Gender;
   bot: Level | null;
   connected: boolean;
   away: boolean;
@@ -96,7 +97,14 @@ export class Room {
       startMs: this.startAt === null ? null : Math.max(0, this.startAt - Date.now()),
       rules: this.rules,
       seats: COLORS.flatMap((c) => this.seats.get(c) ?? []).map(
-        ({ color, name, bot, connected, away }) => ({ color, name, bot, connected, away }),
+        ({ color, name, gender, bot, connected, away }) => ({
+          color,
+          name,
+          gender,
+          bot,
+          connected,
+          away,
+        }),
       ),
       game: this.game,
       seq: this.seq,
@@ -110,7 +118,7 @@ export class Room {
   }
 
   /** Seat a person, who starts out connected. */
-  join(name: string): Color {
+  join(name: string, gender: Gender = 'man'): Color {
     if (this.game) throw new RequestError('STARTED');
     const color = SEAT_ORDER.find((c) => !this.seats.has(c));
     if (!color) throw new RequestError('FULL');
@@ -118,6 +126,7 @@ export class Room {
     this.seats.set(color, {
       color,
       name,
+      gender,
       bot: null,
       connected: true,
       away: false,
@@ -138,6 +147,7 @@ export class Room {
       this.seats.set(color, {
         color,
         name: seat?.name ?? randomName([...this.seats.values()].map((s) => s.name)),
+        gender: seat?.gender ?? GENDERS[Math.floor(Math.random() * GENDERS.length)]!,
         bot: level,
         connected: true,
         away: false,

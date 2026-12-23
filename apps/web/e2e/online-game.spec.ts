@@ -134,7 +134,7 @@ test('the host fills a seat with a bot, and a guest who leaves is replaced', asy
   await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
   await guest.page.getByRole('button', { name: 'Leave for good' }).click();
   await expect(guest.page.getByRole('button', { name: 'This device' })).toBeVisible();
-  await expect(host.page.locator('header')).toContainText('Medium, 0/4');
+  await expect(host.page.locator('header')).toContainText('Medium, Bangladesh, 0/4');
   await Promise.all([host.close(), guest.close()]);
 });
 

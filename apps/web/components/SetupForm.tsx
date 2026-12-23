@@ -3,13 +3,14 @@
 import { LEVELS } from '@ludo/ai';
 import { COLORS, DEFAULT_RULES } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
-import { randomName } from '@ludo/protocol';
+import { GENDERS, randomName } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
-import type { Names, Seat, Seats } from '../lib/players.ts';
-import { useGame } from '../lib/store.ts';
+import type { Genders, Names, Seat, Seats } from '../lib/players.ts';
+import { DEFAULT_GENDERS, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
+import { GenderField } from './GenderField.tsx';
 import { RulesFields } from './RulesFields.tsx';
 
 export function SetupForm() {
@@ -21,6 +22,7 @@ export function SetupForm() {
     blue: 'none',
   });
   const [names, setNames] = useState<Names>({ red: '', green: '', yellow: '', blue: '' });
+  const [genders, setGenders] = useState<Genders>(DEFAULT_GENDERS);
   // After the first render, because the server cannot know which names will be picked.
   useEffect(() => {
     const picked: string[] = [];
@@ -42,11 +44,15 @@ export function SetupForm() {
     if (!ready) return;
     const chosen: Seats = {};
     const shown = { ...names };
+    const cast = { ...genders };
     for (const color of colors) {
       chosen[color] = seats[color] as Seat;
       shown[color] = names[color].trim() || randomName(Object.values(shown));
+      if (seats[color] !== 'person') {
+        cast[color] = GENDERS[Math.floor(Math.random() * GENDERS.length)]!;
+      }
     }
-    start(chosen, shown, rules);
+    start(chosen, shown, rules, cast);
   }
 
   return (
@@ -60,7 +66,7 @@ export function SetupForm() {
             return (
               <div
                 key={color}
-                className={`flex items-center gap-2 py-1 transition-opacity duration-300 ${playing ? '' : 'opacity-60'}`}
+                className={`flex flex-wrap items-center gap-2 py-1 transition-opacity duration-300 ${playing ? '' : 'opacity-60'}`}
               >
                 <span className="flex w-23 shrink-0 items-center gap-2.5 font-semibold">
                   <Badge color={color} />
@@ -92,13 +98,27 @@ export function SetupForm() {
                     value={names[color]}
                     onChange={(e) => setNames({ ...names, [color]: e.target.value })}
                     onFocus={(e) => e.target.select()}
-                    className="field w-full min-w-0 flex-1 animate-fade px-3 py-2.5 placeholder:text-muted"
+                    className="field w-0 min-w-0 flex-1 animate-fade px-3 py-2.5 placeholder:text-muted"
                   />
+                )}
+                {seats[color] === 'person' && (
+                  <div className="w-full animate-fade pl-25">
+                    <GenderField
+                      label={`${label} is a`}
+                      name={`gender-${color}`}
+                      value={genders[color]}
+                      onChange={(gender) => setGenders({ ...genders, [color]: gender })}
+                    />
+                  </div>
                 )}
               </div>
             );
           })}
         </div>
+        <p className="mt-3 text-sm text-muted">
+          Men get actresses in their yard, and women get actors. Each capture brings a new star from
+          the next country.
+        </p>
       </fieldset>
 
       <RulesFields rules={rules} onChange={setRules} />

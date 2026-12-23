@@ -6,6 +6,9 @@ import { z } from 'zod';
 
 export { randomName } from './names.ts';
 
+export const GENDERS = ['man', 'woman'] as const;
+export type Gender = (typeof GENDERS)[number];
+
 /** Letters and digits that are hard to confuse when read aloud or copied. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 5;
@@ -50,11 +53,13 @@ const rules = z.strictObject({
   livelyDice: z.boolean(),
 }) satisfies z.ZodType<Rules>;
 
+const gender = z.enum(GENDERS);
+
 export const requests = {
-  'room:create': z.strictObject({ name, rules }),
-  'room:join': z.strictObject({ code, name }),
+  'room:create': z.strictObject({ name, gender, rules }),
+  'room:join': z.strictObject({ code, name, gender }),
   /** Join strangers in a public room, opening one if none is waiting. */
-  'room:quick': z.strictObject({ name }),
+  'room:quick': z.strictObject({ name, gender }),
   /** Return to a seat after losing the connection. */
   'room:resume': z.strictObject({ token: z.string().length(43) }),
   'room:leave': z.strictObject({}),
@@ -93,6 +98,8 @@ export type ErrorCode =
 export interface SeatView {
   color: Color;
   name: string;
+  /** Decides whose photos appear in this player's yard. */
+  gender: Gender;
   /** A bot's level, or null for a person. */
   bot: Level | null;
   connected: boolean;

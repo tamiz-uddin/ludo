@@ -65,7 +65,7 @@ const settled = (client: Client) =>
   });
 
 const create = (client: Client, name = 'A') =>
-  must(client, 'room:create', { name, rules: DEFAULT_RULES });
+  must(client, 'room:create', { name, gender: 'man', rules: DEFAULT_RULES });
 
 beforeEach(() => {
   clients = [];
@@ -105,11 +105,11 @@ describe('requests', () => {
     const client = open();
     const bad: [RequestName, unknown][] = [
       ['room:create', null],
-      ['room:create', { name: '   ', rules: DEFAULT_RULES }],
-      ['room:create', { name: 'x'.repeat(17), rules: DEFAULT_RULES }],
-      ['room:create', { name: 'a\u202Eb', rules: DEFAULT_RULES }],
-      ['room:create', { name: 'A', rules: { ...DEFAULT_RULES, extra: 1 } }],
-      ['room:join', { code: '../..', name: 'A' }],
+      ['room:create', { name: '   ', gender: 'man', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'x'.repeat(17), gender: 'man', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'a\u202Eb', gender: 'man', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, extra: 1 } }],
+      ['room:join', { code: '../..', name: 'A', gender: 'woman' }],
       ['room:resume', { token: { $ne: null } }],
       ['game:move', { seq: 1, token: 9 }],
     ];
@@ -122,7 +122,7 @@ describe('requests', () => {
     await boot();
     const client = open();
     expect(await ask(client, 'game:roll', { seq: 0 })).toMatchObject({ error: 'NOT_IN_ROOM' });
-    expect(await ask(client, 'room:join', { code: 'ZZZZZ', name: 'A' })).toMatchObject({
+    expect(await ask(client, 'room:join', { code: 'ZZZZZ', name: 'A', gender: 'woman' })).toMatchObject({
       error: 'NOT_FOUND',
     });
     expect(await ask(client, 'room:resume', { token: 'x'.repeat(43) })).toMatchObject({
@@ -134,7 +134,7 @@ describe('requests', () => {
     await boot({ entriesPerMinute: 3 });
     const errors: unknown[] = [];
     for (let i = 0; i < 5; i++) {
-      errors.push(await ask(open(), 'room:join', { code: 'ZZZZZ', name: 'A' }));
+      errors.push(await ask(open(), 'room:join', { code: 'ZZZZZ', name: 'A', gender: 'woman' }));
     }
     expect(errors.map((e) => (e as { error: string }).error)).toEqual([
       'NOT_FOUND',
@@ -163,7 +163,7 @@ describe('rooms', () => {
     const seen: RoomView[] = [];
     a.on('room:state', (view) => seen.push(view));
     const first = await create(a);
-    const second = await must(open(), 'room:join', { code: first.room.code, name: 'B' });
+    const second = await must(open(), 'room:join', { code: first.room.code, name: 'B', gender: 'woman' });
     await expect.poll(() => seen.length).toBeGreaterThan(0);
     expect(JSON.stringify(seen)).not.toContain(second.token);
     expect(JSON.stringify(second.room)).not.toContain(first.token);
@@ -172,8 +172,9 @@ describe('rooms', () => {
   it('puts quick match players together, and never into a private room', async () => {
     await boot();
     const hidden = await create(open());
-    const first = await must(open(), 'room:quick', { name: 'B' });
-    const second = await must(open(), 'room:quick', { name: 'C' });
+    const first = await must(open(), 'room:quick', { name: 'B', gender: 'woman' });
+    const second = await must(open(), 'room:quick', { name: 'C', gender: 'woman' });
+    expect(second.room.seats.map((seat) => seat.gender)).toEqual(['woman', 'woman']);
     expect(second.room.code).toBe(first.room.code);
     expect(first.room.code).not.toBe(hidden.room.code);
     expect(second.room.startMs).toBeGreaterThan(0);
@@ -182,7 +183,8 @@ describe('rooms', () => {
   it('accepts a code in lower case', async () => {
     await boot();
     const { room } = await create(open());
-    const joined = await must(open(), 'room:join', { code: ` ${room.code.toLowerCase()} `, name: 'B' });
+    const joined = await must(open(), 'room:join', { code: ` ${room.code.toLowerCase()} `, name: 'B', gender: 'woman' });
+    expect(joined.room.seats.map((seat) => seat.gender)).toEqual(['man', 'woman']);
     expect(joined.color).toBe('yellow');
   });
 
@@ -239,7 +241,7 @@ it('plays a whole game over sockets, with a dropped connection part way', async 
   const a = open();
   let b = open();
   const first = await create(a);
-  const second = await must(b, 'room:join', { code: first.room.code, name: 'B' });
+  const second = await must(b, 'room:join', { code: first.room.code, name: 'B', gender: 'woman' });
   const playerA = autoplay(a, first);
   const playerB = autoplay(b, second);
   await must(a, 'room:start', {});

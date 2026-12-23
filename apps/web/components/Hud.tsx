@@ -6,6 +6,7 @@ import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
+import { starFor } from '../lib/stars.ts';
 import { selectCanAct, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
@@ -20,6 +21,7 @@ function PlayerChip({ color }: { color: Color }) {
   const active = game.phase !== 'over' && game.current === color;
   const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
   const you = useOnline((s) => s.me === color);
+  const region = useGame((s) => starFor(color, s.genders[color], game.captures[color], s.deal).region);
   const home = game.tokens[color].filter((p) => p === HOME).length;
   const notes = [
     seat !== 'person' && LEVEL_LABEL[seat],
@@ -48,8 +50,8 @@ function PlayerChip({ color }: { color: Color }) {
           {you && <span className="sr-only"> (you)</span>}
         </span>
         <span className="block text-xs whitespace-nowrap text-muted">
-          {notes.join(', ')}
-          {notes.length > 0 && <span className="sr-only">, </span>}
+          {[...notes, region].join(', ')}
+          <span className="sr-only">, </span>
           <span className="sr-only">{home}/4 home</span>
         </span>
         <span aria-hidden className="mt-1 flex gap-1">
@@ -74,7 +76,7 @@ function Results() {
   const isOnline = useGame((s) => s.remote !== null);
   const isHost = useOnline((s) => s.room?.host === s.me);
   const isPublic = useOnline((s) => s.room?.isPublic ?? false);
-  const myName = useOnline((s) => s.room?.seats.find((p) => p.color === s.me)?.name ?? '');
+  const mySeat = useOnline((s) => s.room?.seats.find((p) => p.color === s.me));
   const busy = useOnline((s) => s.busy);
   const primary = 'key flex-1 py-3';
   const secondary = 'key-quiet flex-1 py-3';
@@ -109,7 +111,7 @@ function Results() {
               type="button"
               autoFocus
               disabled={busy}
-              onClick={() => void online.quick(myName)}
+              onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender)}
               className={primary}
             >
               New match

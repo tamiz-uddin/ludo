@@ -130,20 +130,20 @@ export function attachGameServer(http: HttpServer, config: Config) {
       socket.on(event, listener as never);
     }
 
-    handle('room:create', ({ name, rules }) => {
+    handle('room:create', ({ name, gender, rules }) => {
       limitEntry();
       exit();
-      return enter(registry.create(name, rules));
+      return enter(registry.create({ name, gender }, rules));
     });
-    handle('room:join', ({ code, name }) => {
+    handle('room:join', ({ code, name, gender }) => {
       limitEntry();
       exit();
-      return enter(registry.join(code, name));
+      return enter(registry.join(code, { name, gender }));
     });
-    handle('room:quick', ({ name }) => {
+    handle('room:quick', ({ name, gender }) => {
       limitEntry();
       exit();
-      return enter(registry.quick(name));
+      return enter(registry.quick({ name, gender }));
     });
     handle('room:resume', ({ token }) => {
       limitEntry();

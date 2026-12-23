@@ -4,7 +4,7 @@ import type { GameUpdate } from '@ludo/protocol';
 import { create } from 'zustand';
 import { rollDie } from './dice.ts';
 import { PLAYER_STYLE } from './players.ts';
-import type { Names, Seats } from './players.ts';
+import type { Genders, Names, Seats } from './players.ts';
 import type { SavedGame } from './saved.ts';
 
 /**
@@ -48,6 +48,9 @@ export interface RemoteSync {
   game: GameState;
   names: Names;
   seats: Seats;
+  genders: Genders;
+  /** The same for everyone in the room. See `starFor`. */
+  deal: number;
   inControl: boolean;
   request: RemoteRequest;
 }
@@ -59,13 +62,16 @@ interface GameStore {
   game: GameState | null;
   names: Names;
   seats: Seats;
+  genders: Genders;
+  /** Picks which photos this game uses, so they vary from game to game. */
+  deal: number;
   remote: Remote | null;
   pending: Pending | null;
   /** The face the die shows at rest. */
   face: number;
   message: string;
   /** The colours in `seats` are the ones in play. */
-  start: (seats: Seats, names: Names, rules: Partial<Rules>) => void;
+  start: (seats: Seats, names: Names, rules: Partial<Rules>, genders?: Genders) => void;
   rematch: () => void;
   leave: () => void;
   /** Carry on with a local game saved earlier. */
@@ -152,20 +158,27 @@ function replay(game: GameState, update: GameUpdate): Pending | null {
   }
 }
 
+export const DEFAULT_GENDERS: Genders = { red: 'man', green: 'man', yellow: 'man', blue: 'man' };
+const newDeal = () => Math.floor(Math.random() * 1000);
+
 export const useGame = create<GameStore>((set, get) => ({
   game: null,
   names: DEFAULT_NAMES,
   seats: {},
+  genders: DEFAULT_GENDERS,
+  deal: 0,
   remote: null,
   pending: null,
   face: 1,
   message: '',
 
-  start: (seats, names, rules) =>
+  start: (seats, names, rules, genders = DEFAULT_GENDERS) =>
     set({
       game: createGame(Object.keys(seats) as Color[], rules),
       seats,
       names,
+      genders,
+      deal: newDeal(),
       remote: null,
       pending: null,
       face: 1,
@@ -175,12 +188,18 @@ export const useGame = create<GameStore>((set, get) => ({
   rematch: () => {
     const { game } = get();
     if (!game) return;
-    set({ game: createGame(game.players, game.rules), pending: null, face: 1, message: '' });
+    set({
+      game: createGame(game.players, game.rules),
+      deal: newDeal(),
+      pending: null,
+      face: 1,
+      message: '',
+    });
   },
 
   leave: () => set({ game: null, remote: null, pending: null, message: '' }),
 
-  restore: ({ game: saved, names, seats }) => {
+  restore: ({ game: saved, names, seats, genders = DEFAULT_GENDERS, deal = 0 }) => {
     // A game saved by an older version may lack newer fields.
     const fresh = createGame(saved.players, saved.rules);
     const game: GameState = { ...fresh, ...saved, rules: fresh.rules };
@@ -188,6 +207,8 @@ export const useGame = create<GameStore>((set, get) => ({
       game,
       names,
       seats,
+      genders,
+      deal,
       remote: null,
       pending: null,
       message: '',
@@ -247,9 +268,9 @@ export const useGame = create<GameStore>((set, get) => ({
     playNext();
   },
 
-  sync: ({ me, seq, game, names, seats, inControl, request }) => {
+  sync: ({ me, seq, game, names, seats, genders, deal, inControl, request }) => {
     const { remote } = get();
-    const common = { names, seats };
+    const common = { names, seats, genders, deal };
     if (remote && remote.me === me && seq <= remote.seq) {
       set({ ...common, remote: { ...remote, inControl, request } });
       return;

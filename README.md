@@ -45,9 +45,10 @@ A local game survives a refresh, but not closing the tab.
 
 ## Board photos
 
-The four yards show `apps/web/public/board/{red,green,yellow,blue}.webp`. To change one, replace the file
-with another square picture, about 640 pixels wide. Tokens rest in the corners and the die in the middle.
-If a file is missing, its yard is plain.
+Men see actresses in their yard and women see actors. Everyone starts in Bangladesh, and each capture moves that player
+to the next region: India, Tamil, Hollywood, Russia, then Korea. `apps/web/lib/photos.ts` lists the pictures, which are in
+`apps/web/public/board`. To add one, put a square picture about 640 pixels wide there and add a line with its region and
+who it shows. Give the author and licence of any photo you did not take, and `/credits` will show them.
 
 ## Online play
 

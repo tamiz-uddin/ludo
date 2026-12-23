@@ -4,6 +4,7 @@ import type { Color, Rules } from '@ludo/engine';
 import type {
   ClientEvents,
   ErrorCode,
+  Gender,
   Reply,
   RequestInput,
   RequestName,
@@ -15,8 +16,8 @@ import type {
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { PLAYER_STYLE } from './players.ts';
-import type { Names, Seats } from './players.ts';
-import { useGame } from './store.ts';
+import type { Genders, Names, Seats } from './players.ts';
+import { DEFAULT_GENDERS, useGame } from './store.ts';
 
 type GameSocket = Socket<ServerEvents, ClientEvents>;
 type Failure = ErrorCode | 'OFFLINE';
@@ -52,10 +53,10 @@ interface OnlineStore {
   turnEndsAt: number | null;
   /** When a quick match starts, by this device's clock. */
   startsAt: number | null;
-  create: (name: string, rules: Rules) => Promise<void>;
-  join: (code: string, name: string) => Promise<void>;
+  create: (name: string, gender: Gender, rules: Rules) => Promise<void>;
+  join: (code: string, name: string, gender: Gender) => Promise<void>;
   /** Play with strangers. */
-  quick: (name: string) => Promise<void>;
+  quick: (name: string, gender: Gender) => Promise<void>;
   /** Go back to a seat this tab already holds, if any. */
   restore: () => void;
   leave: () => void;
@@ -128,8 +129,10 @@ function refresh() {
   }
   const names = Object.fromEntries(COLORS.map((c) => [c, PLAYER_STYLE[c].label])) as Names;
   const seats: Seats = {};
+  const genders: Genders = { ...DEFAULT_GENDERS };
   for (const seat of room.seats) {
     names[seat.color] = seat.name;
+    genders[seat.color] = seat.gender;
     seats[seat.color] = seat.bot ?? 'person';
   }
   useGame.getState().sync({
@@ -138,6 +141,8 @@ function refresh() {
     game: room.game,
     names,
     seats,
+    genders,
+    deal: [...room.code].reduce((sum, letter) => sum + letter.charCodeAt(0), 0),
     inControl: connected && !room.seats.find((s) => s.color === me)?.away,
     request: {
       roll: (seq) => request('game:roll', { seq }),
@@ -211,9 +216,9 @@ export const useOnline = create<OnlineStore>(() => ({
   turnEndsAt: null,
   startsAt: null,
 
-  create: (name, rules) => openRoom('room:create', { name, rules }),
-  join: (code, name) => openRoom('room:join', { code, name }),
-  quick: (name) => openRoom('room:quick', { name }),
+  create: (name, gender, rules) => openRoom('room:create', { name, gender, rules }),
+  join: (code, name, gender) => openRoom('room:join', { code, name, gender }),
+  quick: (name, gender) => openRoom('room:quick', { name, gender }),
   restore: () => {
     if (socket || !sessionStorage.getItem(SESSION_KEY)) return;
     useOnline.setState({ busy: true });

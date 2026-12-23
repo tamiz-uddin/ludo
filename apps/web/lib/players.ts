@@ -1,5 +1,6 @@
 import type { Level } from '@ludo/ai';
 import type { Color } from '@ludo/engine';
+import type { Gender } from '@ludo/protocol';
 
 /** Each colour also has a shape, so the game does not rely on colour alone. */
 export const PLAYER_STYLE: Record<Color, { label: string; hex: string; symbol: string }> = {
@@ -10,6 +11,7 @@ export const PLAYER_STYLE: Record<Color, { label: string; hex: string; symbol: s
 };
 
 export type Names = Record<Color, string>;
+export type Genders = Record<Color, Gender>;
 
 /** Who controls a colour: a person on this device, or a bot of some level. */
 export type Seat = 'person' | Level;
