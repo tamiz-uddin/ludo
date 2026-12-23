@@ -45,6 +45,8 @@ export function yardCentre(color: Color): Point {
 
 /** Near the corners, which leaves the middle clear for the die. */
 const YARD_OFFSET = 1.95;
+/** The front two stand further back, clear of the name plate on the photo's lower edge. */
+const NAME_ROOM = 0.45;
 const YARD_SPOTS: readonly Point[] = [
   [-4.5 - YARD_OFFSET, -4.5 - YARD_OFFSET],
   [-4.5 + YARD_OFFSET, -4.5 - YARD_OFFSET],
@@ -61,7 +63,10 @@ const HOME_SCALE = 0.7;
 
 /** Where a token stands at a given progress, ignoring any others on the square. */
 export function spot(color: Color, token: number, progress: number): Point {
-  if (progress === YARD) return rotate(YARD_SPOTS[token]!, turns(color));
+  if (progress === YARD) {
+    const [x, z] = rotate(YARD_SPOTS[token]!, turns(color));
+    return [x, z > yardCentre(color)[1] ? z - NAME_ROOM : z];
+  }
   if (progress === HOME) return rotate(HOME_SPOTS[token]!, turns(color));
   const square = ringIndex(color, progress);
   if (square !== null) return RING[square]!;

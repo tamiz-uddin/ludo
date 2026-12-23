@@ -67,7 +67,7 @@ test.describe('with reduced motion', () => {
     await expect(page.locator('header [aria-current]')).toHaveText(turn!);
   });
 
-  test('a person plays a full game against a hard bot', async ({ page }) => {
+  test('a person plays a full game against an expert bot', async ({ page }) => {
     const errors = collectErrors(page);
     const warnings: string[] = [];
     page.on('console', (m) => m.text().includes('bot worker') && warnings.push(m.text()));
@@ -78,9 +78,9 @@ test.describe('with reduced motion', () => {
         original(run, ms / 20)) as typeof window.setTimeout;
     });
     await page.goto('/');
-    await page.getByLabel('Yellow player').selectOption('hard');
+    await page.getByLabel('Yellow player').selectOption('expert');
     await page.getByRole('button', { name: 'Start game' }).click();
-    await expect(page.locator('header')).toContainText('Hard, 0/4 home');
+    await expect(page.locator('header')).toContainText('Expert, 0/4 home');
 
     await playToEnd(page);
     await expect(page.getByRole('heading', { name: / wins$/ })).toBeVisible();
@@ -136,14 +136,15 @@ test('the only token that can move goes by itself', async ({ page }) => {
 test('tapping the dice rolls it', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto('/');
+  await page.getByLabel('Name for Red').fill('Red');
   await page.getByRole('button', { name: 'Start game' }).click();
   await expect(page.getByRole('status')).toContainText('Red to roll');
   const board = page.locator('canvas');
-  const { width, height } = (await board.boundingBox())!;
-  // Red's die rests in the middle of the top left yard. The board spans the width.
-  const position = { x: width / 2 - width * 0.27, y: height / 2 - width * 0.24 };
   await expect(async () => {
-    await board.click({ position });
+    // Measure each time, because the canvas starts small and grows to fit once it has loaded.
+    const { width, height } = (await board.boundingBox())!;
+    // Red's die rests in the middle of the top left yard. The board spans the width.
+    await board.click({ position: { x: width / 2 - width * 0.27, y: height / 2 - width * 0.24 } });
     // The bot plays straight after, so either name may show by now. It cannot roll before Red does.
     await expect(page.getByRole('status')).toContainText('rolled', { timeout: 8000 });
   }).toPass({ timeout: 60_000 });
@@ -163,6 +164,7 @@ test('fits a phone held sideways', async ({ page }) => {
 test('animated turns run by keyboard, and leaving returns to setup', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
+  await page.getByLabel('Name for Red').fill('Red');
   await page.getByRole('button', { name: 'Start game' }).click();
   await expect(page.locator('canvas')).toBeVisible();
   await expect(page.getByRole('status')).toContainText('Red to roll');
@@ -179,4 +181,16 @@ test('needs at least two players', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Yellow player').selectOption('none');
   await expect(page.getByRole('button', { name: 'Start game' })).toBeDisabled();
+});
+
+test('players get random names, and a slow turn is played for them', async ({ page }) => {
+  await page.goto('/');
+  const name = page.getByLabel('Name for Red');
+  await expect(name).not.toHaveValue('');
+  const red = await name.inputValue();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.getByRole('status')).toContainText(`${red} to roll`);
+  await expect(page.locator('section[aria-label="Turn"]')).toContainText('seconds left');
+  // Nobody touches anything.
+  await expect(page.getByRole('status')).toContainText('rolled', { timeout: 20_000 });
 });

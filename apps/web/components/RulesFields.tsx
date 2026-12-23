@@ -1,6 +1,7 @@
 import type { Rules } from '@ludo/engine';
 
 const OPTIONS: { key: keyof Rules; label: string }[] = [
+  { key: 'livelyDice', label: 'Lively dice, with more sixes and captures' },
   { key: 'blocks', label: 'Two matching tokens block the path' },
   { key: 'threeSixesForfeit', label: 'Three sixes in a row lose the turn' },
   { key: 'playForPlaces', label: 'Keep playing for second and third' },

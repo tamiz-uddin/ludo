@@ -1,4 +1,4 @@
-import { applyMove, applyRoll, createGame } from '@ludo/engine';
+import { applyMove, applyRoll, createGame, dieChances } from '@ludo/engine';
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
@@ -7,10 +7,13 @@ import { selectCanAct, selectOnlyMove, useGame } from '../lib/store.ts';
 const names = { red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
 const store = () => useGame.getState();
 
-/** Make the next secure random bytes produce these die values. */
+/** Make the next secure random numbers produce these die values. */
 function loadDice(...values: number[]) {
   vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
-    (array as unknown as Uint8Array)[0] = values.shift()! - 1;
+    const chances = dieChances(store().game!);
+    const value = values.shift()!;
+    const below = chances.slice(0, value - 1).reduce((a, b) => a + b, 0);
+    (array as unknown as Uint32Array)[0] = (below + chances[value - 1]! / 2) * 2 ** 32;
     return array;
   });
 }
@@ -247,18 +250,10 @@ describe('online play', () => {
 });
 
 describe('rollDie', () => {
-  it('redraws bytes that would bias the result', () => {
-    const bytes = [255, 252, 251];
-    vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
-      (array as unknown as Uint8Array)[0] = bytes.shift()!;
-      return array;
-    });
-    expect(rollDie()).toBe(6);
-    expect(bytes).toEqual([]);
-  });
-
   it('produces every face', () => {
-    expect(new Set(Array.from({ length: 500 }, rollDie))).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+    const game = createGame(['red', 'yellow']);
+    const faces = Array.from({ length: 500 }, () => rollDie(game));
+    expect(new Set(faces)).toEqual(new Set([1, 2, 3, 4, 5, 6]));
   });
 });
 

@@ -9,13 +9,14 @@ import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { selectCanAct, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
+import { useAutoPlay } from './useAutoPlay.ts';
 import { useSecondsLeft } from './useSecondsLeft.ts';
 
 function PlayerChip({ color }: { color: Color }) {
   const game = useGame((s) => s.game)!;
   const name = useGame((s) => s.names[color]);
   const seat = useGame((s) => s.seats[color] ?? 'person');
-  const { hex, label } = PLAYER_STYLE[color];
+  const { hex } = PLAYER_STYLE[color];
   const active = game.phase !== 'over' && game.current === color;
   const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
   const you = useOnline((s) => s.me === color);
@@ -43,7 +44,7 @@ function PlayerChip({ color }: { color: Color }) {
       />
       <span className="min-w-0 leading-tight">
         <span className="block truncate font-semibold">
-          {seat === 'person' ? name : label}
+          {name}
           {you && <span className="sr-only"> (you)</span>}
         </span>
         <span className="block text-xs whitespace-nowrap text-muted">
@@ -196,8 +197,10 @@ function Controls() {
   }, [roll, move]);
 
   const online = useGame((s) => s.remote !== null);
-  const seconds = useSecondsLeft(useOnline((s) => s.turnEndsAt));
-  const showTime = online && seconds !== null && game.phase !== 'over';
+  const onlineEndsAt = useOnline((s) => s.turnEndsAt);
+  const autoPlayAt = useAutoPlay();
+  const seconds = useSecondsLeft(online ? onlineEndsAt : autoPlayAt);
+  const showTime = seconds !== null && game.phase !== 'over';
   let prompt = '';
   if (canRoll) prompt = `${names[game.current]} to roll. Tap the dice.`;
   else if (moves.length > 1) prompt = 'Tap a token to move it.';
@@ -217,7 +220,7 @@ function Controls() {
         </span>
       </p>
       {showTime && (
-        <p className={`shrink-0 tabular-nums ${seconds <= 10 ? 'font-bold' : 'text-muted'}`}>
+        <p className={`shrink-0 tabular-nums ${seconds <= 5 ? 'font-bold' : 'text-muted'}`}>
           {seconds}
           <span aria-hidden> s</span>
           <span className="sr-only"> seconds left</span>

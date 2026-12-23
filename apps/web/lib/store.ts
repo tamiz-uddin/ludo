@@ -180,7 +180,10 @@ export const useGame = create<GameStore>((set, get) => ({
 
   leave: () => set({ game: null, remote: null, pending: null, message: '' }),
 
-  restore: ({ game, names, seats }) =>
+  restore: ({ game: saved, names, seats }) => {
+    // A game saved by an older version may lack newer fields.
+    const fresh = createGame(saved.players, saved.rules);
+    const game: GameState = { ...fresh, ...saved, rules: fresh.rules };
     set({
       game,
       names,
@@ -189,7 +192,8 @@ export const useGame = create<GameStore>((set, get) => ({
       pending: null,
       message: '',
       face: game.die ?? get().face,
-    }),
+    });
+  },
 
   roll: (by = 'person') => {
     const { game, pending, seats, remote } = get();
@@ -199,7 +203,7 @@ export const useGame = create<GameStore>((set, get) => ({
       return;
     }
     if (!isTurnOf(by, game, seats)) return;
-    const value = rollDie();
+    const value = rollDie(game);
     set({
       pending: { id: nextId++, kind: 'roll', value, landed: false, result: applyRoll(game, value) },
       message: '',

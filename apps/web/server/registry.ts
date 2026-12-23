@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RULES } from '@ludo/engine';
+import { DEFAULT_RULES, rollFrom } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
 import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
 import type { GameUpdate, RoomView } from '@ludo/protocol';
@@ -47,7 +47,7 @@ export class Registry {
     if (this.rooms.size >= this.config.maxRooms) throw new RequestError('SERVER_BUSY');
     const code = this.newCode();
     const room: Room = new Room(code, rules, this.config, {
-      rollDie: () => randomInt(1, 7),
+      rollDie: (game) => rollFrom(game, randomInt(2 ** 32) / 2 ** 32),
       onState: (view) => this.hooks.onState(code, view),
       onUpdate: (update) => this.hooks.onUpdate(code, update),
       onRemoved: (color) => this.forget(room, color),

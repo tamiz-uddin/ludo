@@ -6,7 +6,7 @@ export interface Config {
   port: number;
   /** Web origins allowed to connect, or null for only pages served from this address. */
   origins: ReadonlySet<string> | null;
-  /** Time a person has to act before a bot steps in. */
+  /** Time a person has to roll or move before it is done for them. */
   turnMs: number;
   /** The same, for someone whose connection has dropped. */
   offlineTurnMs: number;
@@ -30,8 +30,8 @@ export const DEFAULT_CONFIG: Config = {
   host: undefined,
   port: 3000,
   origins: null,
-  turnMs: 30_000,
-  offlineTurnMs: 10_000,
+  turnMs: 10_000,
+  offlineTurnMs: 5_000,
   lobbyGraceMs: 60_000,
   quickStartMs: 10_000,
   quickGraceMs: 5_000,

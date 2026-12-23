@@ -3,7 +3,8 @@
 import { LEVELS } from '@ludo/ai';
 import { COLORS, DEFAULT_RULES } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
-import { useState } from 'react';
+import { randomName } from '@ludo/protocol';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import type { Names, Seat, Seats } from '../lib/players.ts';
@@ -20,6 +21,17 @@ export function SetupForm() {
     blue: 'none',
   });
   const [names, setNames] = useState<Names>({ red: '', green: '', yellow: '', blue: '' });
+  // After the first render, because the server cannot know which names will be picked.
+  useEffect(() => {
+    const picked: string[] = [];
+    for (let i = 0; i < COLORS.length; i++) picked.push(randomName(picked));
+    setNames((typed) => {
+      const filled = { ...typed };
+      COLORS.forEach((color, i) => (filled[color] ||= picked[i]!));
+      return filled;
+    });
+  }, []);
+
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
 
   const colors = COLORS.filter((c) => seats[c] !== 'none');
@@ -30,13 +42,9 @@ export function SetupForm() {
     if (!ready) return;
     const chosen: Seats = {};
     const shown = { ...names };
-    for (const color of COLORS) {
-      const seat = seats[color];
-      const { label } = PLAYER_STYLE[color];
-      if (seat === 'none') continue;
-      chosen[color] = seat;
-      shown[color] =
-        seat === 'person' ? names[color].trim() || label : `${label} (${LEVEL_LABEL[seat]})`;
+    for (const color of colors) {
+      chosen[color] = seats[color] as Seat;
+      shown[color] = names[color].trim() || randomName(Object.values(shown));
     }
     start(chosen, shown, rules);
   }
@@ -83,6 +91,7 @@ export function SetupForm() {
                     autoComplete="off"
                     value={names[color]}
                     onChange={(e) => setNames({ ...names, [color]: e.target.value })}
+                    onFocus={(e) => e.target.select()}
                     className="field w-full min-w-0 flex-1 animate-fade px-3 py-2.5 placeholder:text-muted"
                   />
                 )}

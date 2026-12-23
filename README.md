@@ -5,9 +5,12 @@ A 3D Ludo game for the browser, for two to four people or bots, on one device or
 ## Packages
 
 - `apps/web`: the whole application. Next.js serves the menus and 3D board, and `server/` runs online games with Socket.IO in the same process.
-- `packages/ai`: easy, medium and hard bots. Hard looks ahead with expectiminimax.
+- `packages/ai`: easy, medium, hard and expert bots. Hard and Expert look ahead with expectiminimax. Hard judges
+  positions with a formula, and Expert with a small neural network that learnt by playing itself.
 - `packages/protocol`: the messages between app and server, checked with Zod.
-- `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness.
+- `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness. Its lively dice
+  (`src/dice.ts`) make sixes and captures likelier depending on the game. They treat every player alike, and a switch in
+  the setup turns them off for even dice.
 
 ## Commands
 
@@ -20,6 +23,12 @@ A 3D Ludo game for the browser, for two to four people or bots, on one device or
     pnpm start       # production, after a build
 
 To compare bots over many games: `pnpm --filter @ludo/ai arena hard medium 1000`
+
+To train a new expert bot, give a file for the weights, the minutes and the number of threads. If the file exists,
+training continues from it. Then pack the result into the app:
+
+    pnpm --filter @ludo/ai train /path/to/weights.bin 20 8
+    pnpm --filter @ludo/ai pack-weights /path/to/weights.bin
 
 The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
 
@@ -49,7 +58,8 @@ not a serverless one.
 Quick match seats strangers together with the default rules. The game starts 10 seconds after a second
 person joins, or almost at once when all four seats fill. It never adds bots to fill empty seats.
 
-A player has 30 seconds to act, or 10 while offline, before a bot steps in. They can take over again at any time.
+A player has 10 seconds to roll or move before it is done for them, or 5 while offline. After three misses in a row, or
+while they are offline, a bot plays for them until they come back.
 
 To play from other devices on your network, run `pnpm build` and `pnpm start`, then open
 `http://<this computer's address>:3000` on them.

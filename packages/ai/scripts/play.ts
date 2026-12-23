@@ -1,4 +1,4 @@
-import { applyMove, applyRoll, createGame } from '@ludo/engine';
+import { applyMove, applyRoll, createGame, rollFrom } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
 
 export type Bot = (state: GameState) => number;
@@ -25,7 +25,7 @@ export function playGame(
   while (state.ranking.length === 0) {
     state =
       state.phase === 'roll'
-        ? applyRoll(state, 1 + Math.floor(random() * 6)).state
+        ? applyRoll(state, rollFrom(state, random())).state
         : applyMove(state, bots[state.current]!(state)).state;
   }
   return state.ranking[0]!;

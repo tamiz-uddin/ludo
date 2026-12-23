@@ -1,0 +1,100 @@
+import type { Color } from '@ludo/engine';
+import {
+  CylinderGeometry,
+  ExtrudeGeometry,
+  LatheGeometry,
+  Shape,
+  SplineCurve,
+  TorusGeometry,
+  Vector2,
+} from 'three';
+import type { BufferGeometry } from 'three';
+import { PLAYER_STYLE } from '../../lib/players.ts';
+import { joined, tinted } from './geometry.ts';
+
+const IVORY = '#fffaf0';
+const BRASS = '#edbd62';
+const ROUND = 40;
+/** Nearly fills a square, so tokens are easy to see on a phone. */
+const SIZE = 1.12;
+
+/** The outline of the waist, from the foot up to the collar. */
+const WAIST = [
+  [0.33, 0.1],
+  [0.335, 0.15],
+  [0.28, 0.215],
+  [0.2, 0.3],
+  [0.155, 0.4],
+  [0.145, 0.5],
+  [0.16, 0.55],
+] as const;
+
+const HEAD = { radius: 0.275, squash: 0.86, y: 0.74 };
+/** The head is cut flat here to hold the medallion, which faces the player. */
+const MEDALLION = 0.19;
+const CUT = Math.asin(MEDALLION / HEAD.radius);
+const CROWN = HEAD.y + Math.cos(CUT) * HEAD.radius * HEAD.squash;
+
+function waist(): BufferGeometry {
+  const curve = new SplineCurve(WAIST.map(([r, y]) => new Vector2(r, y)));
+  return new LatheGeometry(curve.getPoints(22), ROUND);
+}
+
+function head(): BufferGeometry {
+  const bottom = Math.PI * 0.86;
+  const points = Array.from({ length: 19 }, (_, i) => {
+    const angle = bottom + ((CUT - bottom) * i) / 18;
+    return new Vector2(
+      Math.sin(angle) * HEAD.radius,
+      HEAD.y + Math.cos(angle) * HEAD.radius * HEAD.squash,
+    );
+  });
+  return new LatheGeometry(points, ROUND);
+}
+
+function ring(radius: number, tube: number, y: number): BufferGeometry {
+  return new TorusGeometry(radius, tube, 12, ROUND).rotateX(Math.PI / 2).translate(0, y, 0);
+}
+
+function polygon(points: readonly (readonly [number, number])[]): Shape {
+  return new Shape(points.map(([x, y]) => new Vector2(x, y)));
+}
+
+/** Matches the symbol shown beside each player's name. */
+const SYMBOLS: Record<Color, () => Shape> = {
+  red: () => new Shape().absarc(0, 0, 0.1, 0, Math.PI * 2) as Shape,
+  green: () => polygon([[-0.115, -0.075], [0.115, -0.075], [0, 0.125]]),
+  yellow: () => polygon([[-0.09, -0.09], [0.09, -0.09], [0.09, 0.09], [-0.09, 0.09]]),
+  blue: () => polygon([[0, -0.13], [0.13, 0], [0, 0.13], [-0.13, 0]]),
+};
+
+function build(color: Color): BufferGeometry {
+  const { hex } = PLAYER_STYLE[color];
+  const symbol = new ExtrudeGeometry(SYMBOLS[color](), {
+    depth: 0.012,
+    bevelSize: 0.006,
+    bevelThickness: 0.006,
+    bevelSegments: 2,
+    curveSegments: 20,
+  });
+  return joined([
+    // A pale foot, so a token stands out on squares of its own colour.
+    tinted(new CylinderGeometry(0.375, 0.39, 0.07, ROUND), IVORY).translate(0, 0.035, 0),
+    tinted(ring(0.335, 0.034, 0.085), BRASS, true),
+    tinted(waist(), hex),
+    tinted(ring(0.165, 0.036, 0.555), BRASS, true),
+    tinted(head(), hex),
+    tinted(ring(MEDALLION, 0.024, CROWN), BRASS, true),
+    tinted(new CylinderGeometry(MEDALLION, MEDALLION, 0.02, ROUND), IVORY).translate(0, CROWN, 0),
+    tinted(symbol, hex).rotateX(-Math.PI / 2).translate(0, CROWN + 0.012, 0),
+  ]).scale(SIZE, SIZE, SIZE);
+}
+
+const shapes = new Map<Color, BufferGeometry>();
+
+/** A turned pawn with brass rings. One shape per colour, shared by its four tokens. */
+export function tokenShape(color: Color): BufferGeometry {
+  let shape = shapes.get(color);
+  if (!shape) shapes.set(color, (shape = build(color)));
+  return shape;
+}

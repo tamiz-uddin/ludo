@@ -9,6 +9,8 @@ export interface Rules {
   bonusOnHome: boolean;
   /** Keep playing for 2nd and 3rd place after someone wins. */
   playForPlaces: boolean;
+  /** Sixes and captures come up more often, depending on the game. Otherwise the dice are even. */
+  livelyDice: boolean;
 }
 
 export const DEFAULT_RULES: Readonly<Rules> = {
@@ -17,6 +19,7 @@ export const DEFAULT_RULES: Readonly<Rules> = {
   bonusOnCapture: true,
   bonusOnHome: true,
   playForPlaces: true,
+  livelyDice: true,
 };
 
 export type Phase = 'roll' | 'move' | 'over';
@@ -33,6 +36,8 @@ export interface GameState {
   /** The roll waiting to be played. Set only in the 'move' phase. */
   readonly die: number | null;
   readonly consecutiveSixes: number;
+  /** Rolls each colour has made since its last six. */
+  readonly sinceSix: Readonly<Record<Color, number>>;
   /** Finishing order, winner first. */
   readonly ranking: readonly Color[];
 }

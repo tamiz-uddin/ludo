@@ -2,8 +2,8 @@
 
 import { DEFAULT_RULES } from '@ludo/engine';
 import type { Rules } from '@ludo/engine';
-import { CODE_LENGTH } from '@ludo/protocol';
-import { useState } from 'react';
+import { CODE_LENGTH, randomName } from '@ludo/protocol';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { RulesFields } from './RulesFields.tsx';
@@ -16,6 +16,8 @@ export function OnlineForm({ invite }: { invite: string }) {
   const join = useOnline((s) => s.join);
   const quick = useOnline((s) => s.quick);
   const [name, setName] = useState('');
+  // After the first render, because the server cannot know which name will be picked.
+  useEffect(() => setName((typed) => typed || randomName()), []);
   const [code, setCode] = useState(invite);
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
 
@@ -37,6 +39,7 @@ export function OnlineForm({ invite }: { invite: string }) {
           autoComplete="off"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onFocus={(e) => e.target.select()}
         />
         <span className="mt-1.5 block text-sm text-muted">
           Other players see this. A nickname is fine.

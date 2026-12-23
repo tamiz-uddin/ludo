@@ -1,4 +1,4 @@
-import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
+import { CanvasTexture, DataTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
 function painted(size: number, paint: (ctx: CanvasRenderingContext2D) => void): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -90,3 +90,14 @@ export const yardGlow = () =>
       }
     }),
   );
+
+let finishes: DataTexture | undefined;
+
+/** Lacquer on the left and brass on the right. Green holds roughness, and blue holds metalness. */
+export function finish(): DataTexture {
+  if (!finishes) {
+    finishes = new DataTexture(new Uint8Array([0, 82, 0, 255, 0, 66, 217, 255]), 2, 1);
+    finishes.needsUpdate = true;
+  }
+  return finishes;
+}

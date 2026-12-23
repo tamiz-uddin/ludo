@@ -1,7 +1,10 @@
+import { LEVELS } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
 import { COLORS } from '@ludo/engine';
 import type { Color, GameEvent, GameState, Rules } from '@ludo/engine';
 import { z } from 'zod';
+
+export { randomName } from './names.ts';
 
 /** Letters and digits that are hard to confuse when read aloud or copied. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -44,6 +47,7 @@ const rules = z.strictObject({
   bonusOnCapture: z.boolean(),
   bonusOnHome: z.boolean(),
   playForPlaces: z.boolean(),
+  livelyDice: z.boolean(),
 }) satisfies z.ZodType<Rules>;
 
 export const requests = {
@@ -55,7 +59,7 @@ export const requests = {
   'room:resume': z.strictObject({ token: z.string().length(43) }),
   'room:leave': z.strictObject({}),
   /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. */
-  'room:bot': z.strictObject({ color, level: z.enum(['easy', 'medium', 'hard']).nullable() }),
+  'room:bot': z.strictObject({ color, level: z.enum(LEVELS).nullable() }),
   /** Host only: start the first game, or another once a game is over. */
   'room:start': z.strictObject({}),
   /** Host only: go back to the lobby once a game is over, to change who is playing. */

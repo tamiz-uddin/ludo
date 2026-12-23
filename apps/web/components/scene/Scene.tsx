@@ -11,6 +11,7 @@ import { selectCanAct, useGame } from '../../lib/store.ts';
 import { DIE_REACH, tappedToken } from '../../lib/taps.ts';
 import { Board, TOP } from './Board.tsx';
 import { BoardCamera } from './BoardCamera.tsx';
+import { NamePlate } from './NamePlate.tsx';
 import { Die } from './Die.tsx';
 import { Effects } from './Effects.tsx';
 import { Halo } from './Halo.tsx';
@@ -74,6 +75,9 @@ function Pieces() {
         <planeGeometry args={[17, 17]} />
       </mesh>
       {canRoll && <Halo color={game.current} at={yardCentre(game.current)} size={1.55} />}
+      {game.players.map((color) => (
+        <NamePlate key={color} color={color} />
+      ))}
       <Die />
       {game.players.flatMap((color) =>
         places[color].map((placement, token) => (

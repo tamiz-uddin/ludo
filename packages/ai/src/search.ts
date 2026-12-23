@@ -1,7 +1,6 @@
-import { COLORS, applyMove, applyRoll, legalMoves } from '@ludo/engine';
+import { COLORS, applyMove, applyRoll, dieChances, legalMoves } from '@ludo/engine';
 import type { GameState, Move } from '@ludo/engine';
-import { evaluate } from './evaluate.ts';
-import type { Scores, Weights } from './evaluate.ts';
+import type { Scores } from './evaluate.ts';
 
 export interface SearchLimits {
   /** Most future rolls to look ahead. */
@@ -9,6 +8,9 @@ export interface SearchLimits {
   /** Stop after this long and use the deepest finished search. */
   timeMs: number;
 }
+
+/** Judges a position without looking ahead. */
+export type Judge = (state: GameState) => Scores;
 
 class OutOfTime extends Error {}
 
@@ -19,10 +21,10 @@ export function distinctMoves(state: GameState): Move[] {
 }
 
 /**
- * Expectiminimax: average over the six dice results, and let whoever is moving
+ * Expectiminimax: average over the six dice results by how likely each is, and let whoever is moving
  * pick what is best for them. With 3 or 4 players this is the max-n variant.
  */
-export function search(state: GameState, weights: Weights, limits: SearchLimits): number {
+export function search(state: GameState, judge: Judge, limits: SearchLimits): number {
   const moves = distinctMoves(state);
   if (moves.length === 1) return moves[0]!.token;
 
@@ -30,14 +32,15 @@ export function search(state: GameState, weights: Weights, limits: SearchLimits)
   let visits = 0;
 
   function afterRoll(position: GameState, depth: number): Scores {
-    if (depth === 0 || position.phase === 'over') return evaluate(position, weights);
-    if ((++visits & 63) === 0 && performance.now() > deadline) throw new OutOfTime();
+    if (depth === 0 || position.phase === 'over') return judge(position);
+    if ((++visits & 7) === 0 && performance.now() > deadline) throw new OutOfTime();
     const total: Scores = [0, 0, 0, 0];
+    const chances = dieChances(position);
     for (let die = 1; die <= 6; die++) {
       const rolled = applyRoll(position, die).state;
       const scores =
         rolled.phase === 'move' ? bestReply(rolled, depth - 1) : afterRoll(rolled, depth - 1);
-      for (let i = 0; i < 4; i++) total[i]! += scores[i]! / 6;
+      for (let i = 0; i < 4; i++) total[i]! += scores[i]! * chances[die - 1]!;
     }
     return total;
   }

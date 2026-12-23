@@ -2,7 +2,7 @@ import { chooseMove } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
 import { COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
-import { animationMs } from '@ludo/protocol';
+import { animationMs, randomName } from '@ludo/protocol';
 import type { Action, GameUpdate, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
@@ -16,6 +16,9 @@ const BOT_PAUSE_MS = 500;
 /** Pause once a quick match is full, so the last player sees who is there. */
 const FULL_ROOM_MS = 1500;
 
+/** A bot takes over from someone who misses this many turns in a row. */
+const MOST_MISSED = 3;
+
 /** Shallow enough to take a few milliseconds, since every room shares one thread. */
 const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
 
@@ -25,11 +28,13 @@ interface Seat {
   bot: Level | null;
   connected: boolean;
   away: boolean;
+  /** Turns in a row that ran out of time. */
+  missed: number;
   lobbyTimer: NodeJS.Timeout | undefined;
 }
 
 export interface RoomHooks {
-  rollDie: () => number;
+  rollDie: (game: GameState) => number;
   onState: (view: RoomView) => void;
   onUpdate: (update: GameUpdate) => void;
   /** Someone lost their seat without asking to leave. */
@@ -116,6 +121,7 @@ export class Room {
       bot: null,
       connected: true,
       away: false,
+      missed: 0,
       lobbyTimer: undefined,
     });
     this.changed();
@@ -131,10 +137,11 @@ export class Room {
     else {
       this.seats.set(color, {
         color,
-        name: '',
+        name: seat?.name ?? randomName([...this.seats.values()].map((s) => s.name)),
         bot: level,
         connected: true,
         away: false,
+        missed: 0,
         lobbyTimer: undefined,
       });
     }
@@ -152,6 +159,7 @@ export class Room {
     for (const seat of this.seats.values()) {
       clearTimeout(seat.lobbyTimer);
       seat.away = false;
+      seat.missed = 0;
     }
     this.game = createGame([...this.seats.keys()], this.rules);
     this.seq++;
@@ -180,7 +188,9 @@ export class Room {
     // Once time is up the bot finishes this step, or a player could stall forever.
     if (seat.away || Date.now() >= this.deadline) throw new RequestError('NOT_ALLOWED');
     try {
-      this.act(action.kind === 'roll' ? { kind: 'roll', value: this.hooks.rollDie() } : action);
+      this.act(action.kind === 'roll' ? { kind: 'roll', value: this.hooks.rollDie(game) } : action);
+      // Only rolls count, because the app moves a lone token without the player's help.
+      if (action.kind === 'roll') seat.missed = 0;
     } catch (error) {
       if (error instanceof RuleError) throw new RequestError('NOT_ALLOWED');
       throw error;
@@ -191,6 +201,7 @@ export class Room {
     const seat = this.seats.get(color)!;
     if (!seat.away) return;
     seat.away = false;
+    seat.missed = 0;
     this.schedule();
     this.changed();
   }
@@ -201,6 +212,7 @@ export class Room {
     seat.connected = connected;
     if (connected) {
       seat.away = false;
+      seat.missed = 0;
       clearTimeout(seat.lobbyTimer);
     } else if (!this.game) {
       this.freeSeatLater(seat);
@@ -332,15 +344,19 @@ export class Room {
     const left = this.deadline - now;
     const wait = seat.connected ? left : Math.min(left, animation + this.config.offlineTurnMs);
     this.turnTimer = setTimeout(() => {
-      seat.away = true;
-      this.changed();
+      // Play this one step for them. They only lose control if they seem to have gone.
+      seat.missed++;
+      if (!seat.connected || seat.missed >= MOST_MISSED) {
+        seat.away = true;
+        this.changed();
+      }
       this.playBot(seat);
     }, wait);
   }
 
   private playBot(seat: Seat) {
     const game = this.game!;
-    if (game.phase === 'roll') this.act({ kind: 'roll', value: this.hooks.rollDie() });
+    if (game.phase === 'roll') this.act({ kind: 'roll', value: this.hooks.rollDie(game) });
     else {
       const token = chooseMove(game, seat.bot ?? 'medium', { limits: BOT_LIMITS });
       this.act({ kind: 'move', token });

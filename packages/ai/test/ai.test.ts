@@ -21,7 +21,7 @@ const bot = (level: Level, seed = 1) => {
   return (state: GameState) => chooseMove(state, level, { random, limits });
 };
 
-describe.each(['medium', 'hard'] as const)('%s bot', (level) => {
+describe.each(['medium', 'hard', 'expert'] as const)('%s bot', (level) => {
   const choose = bot(level);
 
   it('takes a capture over an ordinary move', () => {
@@ -38,17 +38,17 @@ describe.each(['medium', 'hard'] as const)('%s bot', (level) => {
   });
 });
 
-describe('hard bot', () => {
+describe.each(['hard', 'expert'] as const)('%s bot', (level) => {
   it('returns a legal move when it has no time to think', () => {
     const state = position({ red: [1, 20, 30, -1], yellow: [29, 5, 40, -1] }, 2);
-    const token = chooseMove(state, 'hard', { limits: { maxDepth: 50, timeMs: 0 } });
+    const token = chooseMove(state, level, { limits: { maxDepth: 50, timeMs: 0 } });
     expect([0, 1, 2]).toContain(token);
   });
 
   it('keeps to its time limit', () => {
     const state = position({ red: [1, 20, 30, -1], yellow: [29, 5, 40, -1] }, 2);
     const started = performance.now();
-    chooseMove(state, 'hard', { limits: { maxDepth: 50, timeMs: 100 } });
+    chooseMove(state, level, { limits: { maxDepth: 50, timeMs: 100 } });
     expect(performance.now() - started).toBeLessThan(400);
   });
 });

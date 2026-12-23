@@ -127,7 +127,7 @@ test('the host fills a seat with a bot, and a guest who leaves is replaced', asy
   const code = await createRoom(host.page, 'Host');
   await joinByLink(guest.page, code, 'Guest');
   await host.page.getByLabel('Blue seat').selectOption('hard');
-  await expect(guest.page.getByText('Blue (Hard)')).toBeVisible();
+  await expect(guest.page.getByText('Hard bot')).toBeVisible();
   await host.page.getByRole('button', { name: 'Start game' }).click();
 
   await guest.page.getByRole('button', { name: 'Menu' }).click();

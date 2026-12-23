@@ -55,8 +55,9 @@ describe('lobby', () => {
     refused('NOT_HOST', () => room.start('yellow'));
     refused('NOT_HOST', () => room.setBot('yellow', 'blue', 'easy'));
     refused('NOT_ALLOWED', () => room.setBot('red', 'yellow', null));
-    room.setBot('red', 'blue', 'hard');
+    room.setBot('red', 'blue', 'expert');
     expect(room.view().seats).toHaveLength(3);
+    expect(room.view().seats[2]!.name).not.toBe('');
     room.setBot('red', 'blue', null);
     expect(room.view().seats).toHaveLength(2);
   });
@@ -184,14 +185,24 @@ describe('play', () => {
     expect(updates).toHaveLength(1);
   });
 
-  it('hands over to a bot when time runs out, until the player is back', () => {
+  it('plays one step for someone who runs out of time, and leaves them in control', () => {
     const { room, updates, seat } = setup(6);
     room.start('red');
     vi.advanceTimersByTime(turnMs - 1);
     expect(updates).toHaveLength(0);
     vi.advanceTimersByTime(1);
-    expect(seat('red')!.away).toBe(true);
     expect(updates).toHaveLength(1);
+    expect(seat('red')!.away).toBe(false);
+    room.play('red', room.view().seq, { kind: 'move', token: 0 });
+    expect(updates).toHaveLength(2);
+  });
+
+  it('hands over to a bot after three misses in a row, until the player is back', () => {
+    const { room, updates, seat } = setup(6, 6, 6);
+    room.start('red');
+    // A roll, a move and another roll, each after its animation and the full wait.
+    while (!seat('red')!.away) vi.advanceTimersByTime(100);
+    expect(updates).toHaveLength(3);
     refused('NOT_ALLOWED', () => room.play('red', room.view().seq, { kind: 'move', token: 0 }));
     vi.advanceTimersByTime(2000);
     expect(updates.length).toBeGreaterThan(1);
@@ -202,14 +213,14 @@ describe('play', () => {
   it('gives an offline player less time, and restores the clock without extending it', () => {
     const { room, seat, updates } = setup();
     room.start('red');
-    vi.advanceTimersByTime(5000);
+    vi.advanceTimersByTime(2000);
     // Dropping and returning over and over must not add time.
     for (let i = 0; i < 5; i++) {
       room.setConnected('red', false);
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(500);
       room.setConnected('red', true);
     }
-    expect(room.view().turnMs).toBe(turnMs - 10_000);
+    expect(room.view().turnMs).toBe(turnMs - 4500);
     room.setConnected('red', false);
     vi.advanceTimersByTime(offlineTurnMs);
     expect(seat('red')!.away).toBe(true);

@@ -3,9 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": "./src/index.ts",
   "scripts": {
     "arena": "node scripts/arena.ts",
+    "train": "node scripts/train.ts",
+    "pack-weights": "node scripts/pack.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

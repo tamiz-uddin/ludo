@@ -53,6 +53,16 @@ describe('board layout', () => {
     }
   });
 
+  it('keeps tokens in the yard off the name plate', () => {
+    for (const color of COLORS) {
+      for (let token = 0; token < 4; token++) {
+        // The plate starts 2.02 below the middle of the yard.
+        const below = spot(color, token, -1)[1] - yardCentre(color)[1];
+        expect(below + 0.45).toBeLessThan(2.02);
+      }
+    }
+  });
+
   it.each(COLORS)('has a photo for the %s yard', (color) => {
     expect(existsSync(new URL(`../public/board/${color}.webp`, import.meta.url))).toBe(true);
   });

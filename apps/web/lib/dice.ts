@@ -1,7 +1,7 @@
-/** An unbiased 1 to 6. Bytes above 251 are redrawn because 252 is the last multiple of 6. */
-export function rollDie(): number {
-  const byte = new Uint8Array(1);
-  do crypto.getRandomValues(byte);
-  while (byte[0]! >= 252);
-  return (byte[0]! % 6) + 1;
+import { rollFrom } from '@ludo/engine';
+import type { GameState } from '@ludo/engine';
+
+/** Roll for the current player, from the browser's secure random numbers. */
+export function rollDie(game: GameState): number {
+  return rollFrom(game, crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
 }

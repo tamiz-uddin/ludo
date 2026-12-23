@@ -26,6 +26,7 @@ export function createGame(colors: readonly Color[], rules: Partial<Rules> = {})
     phase: 'roll',
     die: null,
     consecutiveSixes: 0,
+    sinceSix: { red: 0, green: 0, yellow: 0, blue: 0 },
     ranking: [],
   };
 }
@@ -109,12 +110,14 @@ export function applyRoll(state: GameState, value: number): Result {
   const events: GameEvent[] = [{ type: 'rolled', color, value }];
   const consecutiveSixes = value === 6 ? state.consecutiveSixes + 1 : 0;
 
+  const sinceSix = { ...state.sinceSix, [color]: value === 6 ? 0 : state.sinceSix[color] + 1 };
+
   if (state.rules.threeSixesForfeit && consecutiveSixes === 3) {
     events.push({ type: 'forfeited', color });
-    return after(events, passTurn(state));
+    return after(events, passTurn({ ...state, sinceSix }));
   }
 
-  const rolled: GameState = { ...state, phase: 'move', die: value, consecutiveSixes };
+  const rolled: GameState = { ...state, phase: 'move', die: value, consecutiveSixes, sinceSix };
   if (legalMoves(rolled).length > 0) return { state: rolled, events };
 
   events.push({ type: 'noMove', color });

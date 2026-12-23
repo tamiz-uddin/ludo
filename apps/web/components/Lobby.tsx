@@ -4,7 +4,7 @@ import { LEVELS } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
 import { COLORS } from '@ludo/engine';
 import { useState } from 'react';
-import { seatName, useOnline } from '../lib/online.ts';
+import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
 
@@ -80,12 +80,13 @@ export function Lobby() {
                   key={seat ? 'taken' : 'open'}
                   className={seat ? 'min-w-0 animate-pop truncate font-semibold' : 'text-muted'}
                 >
-                  {seat ? seatName(seat) : 'Open seat'}
+                  {seat ? seat.name : 'Open seat'}
                 </span>
               )}
               <span className="ml-auto shrink-0 text-sm text-muted">
                 {[
                   color === me && 'You',
+                  seat?.bot && (isHost ? seat.name : `${LEVEL_LABEL[seat.bot]} bot`),
                   seat && color === room.host && 'Host',
                   seat && !seat.connected && 'Offline',
                 ]
@@ -103,7 +104,7 @@ export function Lobby() {
           : notice ||
             (room.seats.length < 2
               ? 'You need at least two players.'
-              : !isHost && `Waiting for ${host ? seatName(host) : 'the host'} to start.`)}
+              : !isHost && `Waiting for ${host ? host.name : 'the host'} to start.`)}
       </p>
       <div className="mt-3 flex gap-3">
         {isHost && (

@@ -1,7 +1,7 @@
 'use client';
 
 import { COLORS } from '@ludo/engine';
-import { seatName, useOnline } from '../lib/online.ts';
+import { useOnline } from '../lib/online.ts';
 import { PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
 import { useSecondsLeft } from './useSecondsLeft.ts';
@@ -39,7 +39,7 @@ export function QuickLobby() {
                 key={seat ? 'taken' : 'open'}
                 className={seat ? 'min-w-0 animate-pop truncate font-semibold' : 'text-muted'}
               >
-                {seat ? seatName(seat) : 'Open seat'}
+                {seat ? seat.name : 'Open seat'}
               </span>
               {color === me && <span className="ml-auto text-sm text-muted">You</span>}
             </li>

@@ -9,13 +9,12 @@ import type {
   RequestName,
   ResponseData,
   RoomView,
-  SeatView,
   ServerEvents,
   Session,
 } from '@ludo/protocol';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
-import { LEVEL_LABEL, PLAYER_STYLE } from './players.ts';
+import { PLAYER_STYLE } from './players.ts';
 import type { Names, Seats } from './players.ts';
 import { useGame } from './store.ts';
 
@@ -64,10 +63,6 @@ interface OnlineStore {
   start: () => void;
   toLobby: () => void;
   back: () => void;
-}
-
-export function seatName({ color, name, bot }: SeatView): string {
-  return bot && !name ? `${PLAYER_STYLE[color].label} (${LEVEL_LABEL[bot]})` : name;
 }
 
 let socket: GameSocket | null = null;
@@ -134,7 +129,7 @@ function refresh() {
   const names = Object.fromEntries(COLORS.map((c) => [c, PLAYER_STYLE[c].label])) as Names;
   const seats: Seats = {};
   for (const seat of room.seats) {
-    names[seat.color] = seatName(seat);
+    names[seat.color] = seat.name;
     seats[seat.color] = seat.bot ?? 'person';
   }
   useGame.getState().sync({

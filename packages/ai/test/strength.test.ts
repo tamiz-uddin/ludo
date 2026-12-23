@@ -22,6 +22,17 @@ describe('strength', () => {
     expect(winRate(bot('hard'), bot('medium'), { from: 1, count: 400 })).toBeGreaterThan(0.53);
   });
 
+  // Neither looks ahead here, to keep it quick. That compares how well they judge a position.
+  it('expert beats hard', { timeout: 60_000 }, () => {
+    const now = { maxDepth: 0, timeMs: Infinity };
+    const rate = winRate(
+      (state) => chooseMove(state, 'expert', { limits: now }),
+      (state) => chooseMove(state, 'hard', { limits: now }),
+      { from: 1, count: 1000 },
+    );
+    expect(rate).toBeGreaterThan(0.6);
+  });
+
   it('hard beats easy with blocks on', { timeout: 30_000 }, () => {
     const rate = winRate(bot('hard'), bot('easy'), { from: 1, count: 50 }, 2, { blocks: true });
     expect(rate).toBeGreaterThan(0.8);

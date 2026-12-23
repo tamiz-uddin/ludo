@@ -2,19 +2,8 @@ import { COLORS } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import {
-  ConeGeometry,
-  CylinderGeometry,
-  LatheGeometry,
-  MathUtils,
-  OctahedronGeometry,
-  SphereGeometry,
-  TorusGeometry,
-  Vector2,
-  Vector3,
-} from 'three';
-import type { BufferGeometry, Group, Mesh } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { MathUtils, Vector3 } from 'three';
+import type { Group, Mesh } from 'three';
 import { route } from '../../lib/layout.ts';
 import type { Placement } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
@@ -25,53 +14,11 @@ import { TOP } from './Board.tsx';
 import { Glossy } from './Glossy.tsx';
 import { Halo } from './Halo.tsx';
 import { emit } from './events.ts';
-import { joined, tinted } from './geometry.ts';
 import { MAX_DELTA, WOBBLE_SECONDS, drop, easeInOut, timing, wobble } from './motion.ts';
-
-/** The outline of a turned wooden pawn, from the foot up. */
-const PROFILE = [
-  [0.33, 0.07],
-  [0.34, 0.12],
-  [0.31, 0.17],
-  [0.23, 0.22],
-  [0.17, 0.31],
-  [0.135, 0.42],
-  [0.13, 0.5],
-  [0.16, 0.54],
-  [0, 0.6],
-].map(([r, y]) => new Vector2(r, y));
+import { tokenShape } from './tokenShape.ts';
 
 const DROP_SECONDS = 0.75;
 const FLIGHT_SECONDS = 0.7;
-
-/** Matches the symbol shown beside each player's name. */
-const TOPPERS: Record<Color, () => BufferGeometry> = {
-  red: () => new SphereGeometry(0.21, 28, 18),
-  green: () => new ConeGeometry(0.24, 0.42, 28),
-  yellow: () => new RoundedBoxGeometry(0.33, 0.33, 0.33, 3, 0.05),
-  blue: () => new OctahedronGeometry(0.26),
-};
-
-const shapes = new Map<Color, BufferGeometry>();
-
-/** One shape per colour, shared by its four tokens. */
-function tokenShape(color: Color): BufferGeometry {
-  let shape = shapes.get(color);
-  if (!shape) {
-    const { hex } = PLAYER_STYLE[color];
-    shape = joined([
-      // A pale foot, so a token stands out on squares of its own colour.
-      tinted(new CylinderGeometry(0.36, 0.38, 0.09, 36), '#fffaf0').translate(0, 0.045, 0),
-      tinted(new LatheGeometry(PROFILE, 36), hex),
-      tinted(new TorusGeometry(0.15, 0.035, 10, 32), '#f0c469')
-        .rotateX(Math.PI / 2)
-        .translate(0, 0.53, 0),
-      tinted(TOPPERS[color](), hex).translate(0, 0.75, 0),
-    ]);
-    shapes.set(color, shape);
-  }
-  return shape;
-}
 
 interface TokenProps {
   color: Color;

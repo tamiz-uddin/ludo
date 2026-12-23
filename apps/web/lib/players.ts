@@ -15,4 +15,9 @@ export type Names = Record<Color, string>;
 export type Seat = 'person' | Level;
 export type Seats = Partial<Record<Color, Seat>>;
 
-export const LEVEL_LABEL: Record<Level, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+export const LEVEL_LABEL: Record<Level, string> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+  expert: 'Expert',
+};
