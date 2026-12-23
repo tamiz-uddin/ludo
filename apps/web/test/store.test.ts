@@ -2,7 +2,7 @@ import { applyMove, applyRoll, createGame } from '@ludo/engine';
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
-import { selectCanAct, useGame } from '../lib/store.ts';
+import { selectCanAct, selectOnlyMove, useGame } from '../lib/store.ts';
 
 const names = { red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
 const store = () => useGame.getState();
@@ -82,6 +82,40 @@ describe('turn flow', () => {
     finishAnimation();
     expect(store()).toMatchObject({ message: 'Cat rolled 2. No token can move.' });
     expect(store().game!.current).toBe('red');
+  });
+});
+
+describe('the only move', () => {
+  const YARD = [-1, -1, -1, -1];
+
+  function waiting(die: number, red: number[], seat: 'person' | 'easy' = 'person') {
+    const base = createGame(['red', 'yellow']);
+    const tokens = { ...base.tokens, red, yellow: YARD };
+    const game = { ...base, tokens, phase: 'move' as const, die };
+    store().restore({ game, names, seats: { red: seat, yellow: 'person' } });
+    return selectOnlyMove(store());
+  }
+
+  it('is the single token out on the board', () => {
+    expect(waiting(3, [-1, 10, -1, -1])).toBe(1);
+  });
+
+  it('is left to the player when a six could also release a token', () => {
+    expect(waiting(6, [-1, 10, -1, -1])).toBeNull();
+  });
+
+  it('is left to the player when two tokens can move', () => {
+    expect(waiting(3, [4, 10, -1, -1])).toBeNull();
+  });
+
+  it('skips tokens that cannot use the roll', () => {
+    expect(waiting(5, [54, 10, 56, -1])).toBe(1);
+  });
+
+  it('is never taken for a bot, or before the roll', () => {
+    expect(waiting(3, [-1, 10, -1, -1], 'easy')).toBeNull();
+    store().start({ red: 'person', yellow: 'person' }, names, {});
+    expect(selectOnlyMove(store())).toBeNull();
   });
 });
 
@@ -225,5 +259,13 @@ describe('rollDie', () => {
 
   it('produces every face', () => {
     expect(new Set(Array.from({ length: 500 }, rollDie))).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+  });
+});
+
+describe('restore', () => {
+  it('shows the roll that is waiting to be played', () => {
+    const game = { ...createGame(['red', 'yellow']), phase: 'move' as const, die: 6 };
+    useGame.getState().restore({ game, names: useGame.getState().names, seats: {} });
+    expect(useGame.getState()).toMatchObject({ game, face: 6, pending: null, remote: null });
   });
 });

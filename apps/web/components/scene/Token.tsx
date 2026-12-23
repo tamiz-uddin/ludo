@@ -1,6 +1,5 @@
 import type { Color } from '@ludo/engine';
 import { useFrame, useThree } from '@react-three/fiber';
-import type { ThreeEvent } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import {
   BoxGeometry,
@@ -21,6 +20,7 @@ import { selectLow, useSettings } from '../../lib/settings.ts';
 import { play } from '../../lib/sound.ts';
 import { useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
+import { Halo } from './Halo.tsx';
 import { joined, tinted } from './geometry.ts';
 import { MAX_DELTA, timing } from './motion.ts';
 
@@ -75,13 +75,6 @@ export function Token({ color, token, placement, movable }: TokenProps) {
 
   // Frames are only drawn on request, so ask for one when there is somewhere to go.
   useEffect(() => invalidate(), [invalidate, placement, movable]);
-
-  useEffect(() => {
-    if (!movable) document.body.style.cursor = '';
-    return () => {
-      document.body.style.cursor = '';
-    };
-  }, [movable]);
 
   useFrame(({ clock }, frameDelta) => {
     const delta = Math.min(frameDelta, MAX_DELTA);
@@ -140,35 +133,12 @@ export function Token({ color, token, placement, movable }: TokenProps) {
     invalidate();
   });
 
-  const select = (event: ThreeEvent<MouseEvent>) => {
-    if (!movable || event.delta > 8) return; // A drag turns the camera instead.
-    event.stopPropagation();
-    useGame.getState().move(token);
-  };
-
   return (
     <group ref={group} position={[initial.x, TOP, initial.z]} scale={initial.scale}>
       <mesh geometry={tokenShape(color)} castShadow>
         <meshStandardMaterial vertexColors roughness={0.3} />
       </mesh>
-      {movable && (
-        <>
-          <mesh ref={ring} position-y={0.04} rotation-x={-Math.PI / 2}>
-            <ringGeometry args={[0.38, 0.5, 40]} />
-            <meshBasicMaterial color="#1a1a1a" />
-          </mesh>
-          {/* A larger invisible target, easier to tap. */}
-          <mesh
-            position-y={0.5}
-            onClick={select}
-            onPointerOver={() => (document.body.style.cursor = 'pointer')}
-            onPointerOut={() => (document.body.style.cursor = '')}
-          >
-            <cylinderGeometry args={[0.6, 0.6, 1.1, 12]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-          </mesh>
-        </>
-      )}
+      {movable && <Halo ref={ring} />}
     </group>
   );
 }

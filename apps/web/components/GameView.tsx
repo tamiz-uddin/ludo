@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useSyncExternalStore } from 'react';
 import { Hud } from './Hud.tsx';
 import { useBots } from './useBots.ts';
+import { useOnlyMove } from './useOnlyMove.ts';
 import { useSounds } from './useSounds.ts';
 
 const Scene = dynamic(() => import('./scene/Scene.tsx').then((m) => m.Scene), {
@@ -20,6 +21,7 @@ const noSubscription = () => () => {};
 
 export function GameView() {
   useBots();
+  useOnlyMove();
   useSounds();
   const supported = useSyncExternalStore(noSubscription, hasWebGL, () => true);
   if (!supported) {
@@ -33,7 +35,7 @@ export function GameView() {
     );
   }
   return (
-    <main className="flex h-dvh touch-manipulation flex-col overflow-hidden overscroll-none pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] select-none short:flex-row">
+    <main className="grid h-dvh touch-manipulation grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none wide:grid-cols-[11rem_minmax(min(100dvh,100vw-17.5rem),1fr)_minmax(6rem,11rem)] wide:grid-rows-[auto_minmax(0,1fr)]">
       <Hud>
         <Scene />
       </Hud>

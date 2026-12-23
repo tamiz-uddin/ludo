@@ -1,6 +1,7 @@
 import { COLORS, HOME, ringIndex } from '@ludo/engine';
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RING, placements, route, spot, yardCentre } from '../lib/layout.ts';
+import { RING, dieSpot, placements, route, spot, yardCentre } from '../lib/layout.ts';
 import type { Point } from '../lib/layout.ts';
 import { createGame } from '@ludo/engine';
 
@@ -42,6 +43,21 @@ describe('board layout', () => {
       )[0];
       expect(nearest).toBe(color);
     }
+  });
+
+  it('rests the die in its own yard, clear of the tokens', () => {
+    for (const color of COLORS) {
+      const at = dieSpot(color);
+      const [x, z] = yardCentre(color);
+      expect(Math.max(Math.abs(at[0] - x), Math.abs(at[1] - z))).toBeLessThan(2.5);
+      for (let token = 0; token < 4; token++) {
+        expect(distance(at, spot(color, token, -1))).toBeGreaterThan(1.2);
+      }
+    }
+  });
+
+  it.each(COLORS)('has a photo for the %s yard', (color) => {
+    expect(existsSync(new URL(`../public/board/${color}.webp`, import.meta.url))).toBe(true);
   });
 
   it('releases a token in one hop', () => {

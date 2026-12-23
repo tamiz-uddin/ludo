@@ -23,10 +23,18 @@ To compare bots over many games: `pnpm --filter @ludo/ai arena hard medium 1000`
 
 The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
 
-In a game, `R` rolls and `1` to `4` move a token. The menu has sound and graphics settings.
+In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard, `R` rolls and `1` to `4`
+move a token, or `Tab` shows the same choices as buttons. When only one token can move,
+it moves by itself. Drag to turn the board and pinch or scroll to zoom. The menu has sound and graphics settings.
 Automatic graphics switches to the fastest setting if two dice rolls in a row run below 35 frames a second.
 
 A local game survives a refresh, but not closing the tab.
+
+## Board photos
+
+The four yards show `apps/web/public/board/{red,green,yellow,blue}.webp`. To change one, replace the file
+with another square picture, about 640 pixels wide. Tokens rest in the corners and the die at the bottom.
+If a file is missing, its yard is plain.
 
 ## Online play
 

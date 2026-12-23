@@ -43,7 +43,7 @@ function play(page: Page, limit = Infinity): Promise<number> {
     });
     while (presses < max && !document.querySelector('#results-title')) {
       const button = document.querySelector<HTMLButtonElement>(
-        'footer button:not([aria-disabled="true"])',
+        'section[aria-label="Turn"] button:not([aria-disabled="true"])',
       );
       if (button) {
         button.click();

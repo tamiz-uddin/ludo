@@ -173,30 +173,34 @@ function Controls() {
     return () => window.removeEventListener('keydown', onKey);
   }, [roll, move]);
 
-  const { hex } = PLAYER_STYLE[game.current];
   const online = useGame((s) => s.remote !== null);
   const seconds = useSecondsLeft(useOnline((s) => s.turnEndsAt));
   const showTime = online && seconds !== null && game.phase !== 'over';
   let prompt = '';
-  if (canRoll) prompt = `${names[game.current]} to roll.`;
-  else if (moves.length > 0) prompt = 'Choose a token.';
+  if (canRoll) prompt = `${names[game.current]} to roll. Tap the dice.`;
+  else if (moves.length > 1) prompt = 'Tap a token to move it.';
   else if ((botTurn || online) && game.phase !== 'over' && message === '') {
     prompt = `${names[game.current]} is playing.`;
   }
+  const button = 'min-h-11 min-w-11 rounded-lg bg-cream px-3 font-bold text-panel';
 
   return (
-    <footer className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] short:w-48 short:flex-col short:flex-nowrap short:px-3">
-      <p role="status" className="min-h-12 w-full text-center sm:min-h-6 sm:w-auto sm:min-w-72 sm:text-left short:w-full short:min-w-0 short:text-center">
+    <section
+      aria-label="Turn"
+      className="relative col-span-2 flex min-h-12 items-start justify-center gap-3 px-3 text-center wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:justify-start wide:text-left lg:text-lg"
+    >
+      <p role="status">
         {message} {prompt}
       </p>
       {showTime && (
-        <p className={`w-14 text-right tabular-nums ${seconds <= 10 ? 'font-bold' : 'text-muted'}`}>
+        <p className={`shrink-0 tabular-nums ${seconds <= 10 ? 'font-bold' : 'text-muted'}`}>
           {seconds}
           <span aria-hidden> s</span>
           <span className="sr-only"> seconds left</span>
         </p>
       )}
-      <div className="flex min-h-12 items-center gap-2 short:flex-wrap short:justify-center">
+      {/* Playing is by tapping the board. These serve keyboards and screen readers, and show on focus. */}
+      <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-full focus-within:z-10 focus-within:flex focus-within:gap-2">
         {moves.length > 0 ? (
           moves.map((m) => (
             <button
@@ -204,8 +208,7 @@ function Controls() {
               type="button"
               onClick={() => move(m.token)}
               aria-label={`Move token ${m.token + 1}, ${whereIs(m.from)}${m.captures.length > 0 ? ', captures' : ''}`}
-              className="size-12 rounded-lg border-2 text-lg font-bold"
-              style={{ borderColor: hex }}
+              className={button}
             >
               {m.token + 1}
             </button>
@@ -215,13 +218,13 @@ function Controls() {
             type="button"
             onClick={() => roll()}
             aria-disabled={!canRoll}
-            className="h-12 rounded-lg bg-cream px-8 text-lg font-bold text-panel aria-disabled:opacity-40"
+            className={`${button} aria-disabled:opacity-40`}
           >
             Roll
           </button>
         )}
       </div>
-    </footer>
+    </section>
   );
 }
 
@@ -230,20 +233,22 @@ export function Hud({ children }: { children: ReactNode }) {
   const game = useGame((s) => s.game)!;
   return (
     <>
-      <header className="flex items-start justify-between gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] short:w-44 short:flex-col-reverse short:items-stretch short:justify-end short:gap-2">
-        <ul className="grid min-w-0 grid-cols-2 gap-2 sm:flex short:grid short:grid-cols-1">
+      <header className="min-w-0 p-3 pr-0 wide:pr-3">
+        <ul className="grid grid-cols-2 gap-2 sm:flex wide:grid wide:grid-cols-1">
           {game.players.map((color) => (
             <PlayerChip key={color} color={color} />
           ))}
         </ul>
-        <Menu />
       </header>
-      <div className="relative min-h-0 min-w-0 flex-1">
+      <div className="p-3 wide:col-start-3 wide:row-start-1 wide:justify-self-end">
+        <Menu />
+      </div>
+      <Controls />
+      <div className="relative col-span-2 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
         {children}
         <OnlineBanner />
         {game.phase === 'over' && <Results />}
       </div>
-      <Controls />
     </>
   );
 }

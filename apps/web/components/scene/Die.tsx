@@ -1,13 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import type { ThreeEvent } from '@react-three/fiber';
 import { useRef } from 'react';
 import { CircleGeometry, MathUtils, Quaternion, Vector3 } from 'three';
 import type { BufferGeometry, Mesh } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { yardCentre } from '../../lib/layout.ts';
+import { dieSpot } from '../../lib/layout.ts';
 import { reportFps } from '../../lib/settings.ts';
 import { play } from '../../lib/sound.ts';
-import { selectCanAct, useGame } from '../../lib/store.ts';
+import { useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { joined, tinted } from './geometry.ts';
 import { MAX_DELTA, timing } from './motion.ts';
@@ -78,7 +77,7 @@ export function Die() {
     const { roll, hold } = timing();
 
     // Keep travelling to the current player's yard even if they roll before it arrives.
-    const [x, z] = yardCentre(game.current);
+    const [x, z] = dieSpot(game.current);
     position.x = roll === 0 ? x : MathUtils.damp(position.x, x, 8, delta);
     position.z = roll === 0 ? z : MathUtils.damp(position.z, z, 8, delta);
 
@@ -122,26 +121,12 @@ export function Die() {
     if (!resting) invalidate();
   });
 
-  const click = (event: ThreeEvent<MouseEvent>) => {
-    if (event.delta > 8) return;
-    event.stopPropagation();
-    useGame.getState().roll();
-  };
-
   return (
     <mesh
       ref={mesh}
       geometry={dieShape()}
       position={[0, 3, 0]}
       castShadow
-      onClick={click}
-      onPointerOver={() => {
-        const state = useGame.getState();
-        if (selectCanAct(state) && state.game?.phase === 'roll') {
-          document.body.style.cursor = 'pointer';
-        }
-      }}
-      onPointerOut={() => (document.body.style.cursor = '')}
     >
       <meshStandardMaterial vertexColors roughness={0.3} />
     </mesh>

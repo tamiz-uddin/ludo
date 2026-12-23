@@ -15,7 +15,7 @@ function playToEnd(page: Page): Promise<number> {
     let presses = 0;
     while (!document.querySelector('#results-title')) {
       const button = document.querySelector<HTMLButtonElement>(
-        'footer button:not([aria-disabled="true"])',
+        'section[aria-label="Turn"] button:not([aria-disabled="true"])',
       );
       if (button) {
         button.click();
@@ -60,7 +60,7 @@ test.describe('with reduced motion', () => {
     await page.getByLabel('Name for Red').fill('Player A');
     await page.getByLabel('Yellow player').selectOption('person');
     await page.getByRole('button', { name: 'Start game' }).click();
-    await page.getByRole('button', { name: 'Roll' }).click();
+    await page.keyboard.press('r');
     await expect(page.getByRole('status')).toContainText('Player A rolled');
     const turn = await page.locator('header [aria-current]').textContent();
     await page.reload();
@@ -105,6 +105,49 @@ test.describe('with reduced motion', () => {
   });
 });
 
+test('the only token that can move goes by itself', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const names = { red: 'Red', green: 'Green', yellow: 'Yellow', blue: 'Blue' };
+    const yard = [-1, -1, -1, -1];
+    const game = {
+      rules: {
+        blocks: false,
+        threeSixesForfeit: true,
+        bonusOnCapture: true,
+        bonusOnHome: true,
+        playForPlaces: true,
+      },
+      players: ['red', 'yellow'],
+      tokens: { red: [-1, 10, -1, -1], green: yard, yellow: yard, blue: yard },
+      current: 'red',
+      phase: 'move',
+      die: 3,
+      consecutiveSixes: 0,
+      ranking: [],
+    };
+    const seats = { red: 'person', yellow: 'person' };
+    sessionStorage.setItem('ludo.local.v1', JSON.stringify({ game, names, seats }));
+  });
+  await page.goto('/');
+  await expect(page.getByRole('status')).toContainText('Yellow to roll', { timeout: 15_000 });
+});
+
+test('tapping the dice rolls it', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.getByRole('status')).toContainText('Red to roll');
+  const board = page.locator('canvas');
+  const { width, height } = (await board.boundingBox())!;
+  // Red's die rests in the lower middle of the top left yard. The board spans the width.
+  const position = { x: width / 2 - width * 0.27, y: height / 2 - width * 0.14 };
+  await expect(async () => {
+    await board.click({ position });
+    await expect(page.getByRole('status')).toContainText(/Red rolled/, { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+});
+
 test('fits a phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
   await page.goto('/');
@@ -112,7 +155,7 @@ test('fits a phone held sideways', async ({ page }) => {
   const board = (await page.locator('canvas').boundingBox())!;
   expect(board.height).toBeGreaterThan(340);
   expect(board.width).toBeGreaterThan(340);
-  await expect(page.getByRole('button', { name: 'Roll' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Menu' })).toBeInViewport({ ratio: 1 });
 });
 

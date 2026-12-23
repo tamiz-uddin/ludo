@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
-/* A phone held sideways, where height is precious. */
-@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+/* Wide screens have room beside the board, so everything else goes there. */
+@custom-variant wide (@media (min-aspect-ratio: 5/4));
 
 @theme {
   --color-table: #12312e;

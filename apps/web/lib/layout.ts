@@ -42,7 +42,14 @@ export function yardCentre(color: Color): Point {
   return rotate([-4.5, -4.5], turns(color));
 }
 
-const YARD_OFFSET = 1.35;
+/** Where the die rests: below the middle of the yard, so it does not cover the photo's face. */
+export function dieSpot(color: Color): Point {
+  const [x, z] = yardCentre(color);
+  return [x, z + 2.2];
+}
+
+/** Near the corners, which leaves the middle of the photo clear. */
+const YARD_OFFSET = 1.95;
 const YARD_SPOTS: readonly Point[] = [
   [-4.5 - YARD_OFFSET, -4.5 - YARD_OFFSET],
   [-4.5 + YARD_OFFSET, -4.5 - YARD_OFFSET],

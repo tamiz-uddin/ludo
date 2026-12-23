@@ -70,12 +70,12 @@ export function Menu() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="min-h-11 rounded-lg bg-panel px-3 text-sm font-semibold short:w-full"
+        className="min-h-11 rounded-lg bg-panel px-3 text-sm font-semibold"
       >
         Menu
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-20 mt-2 w-60 space-y-3 rounded-xl border border-line bg-panel p-4 short:right-auto short:left-0">
+        <div className="absolute top-full right-0 z-20 mt-2 w-60 space-y-3 rounded-xl border border-line bg-panel p-4">
           <label className="flex items-center justify-between py-1">
             Sound
             <input

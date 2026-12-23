@@ -127,6 +127,13 @@ export function selectCanAct({ game, pending, seats, remote }: GameStore): boole
   );
 }
 
+/** The one token a person here can move, or null if there is a choice to make. */
+export function selectOnlyMove(state: GameStore): number | null {
+  if (!selectCanAct(state) || state.game?.phase !== 'move') return null;
+  const moves = legalMoves(state.game);
+  return moves.length === 1 ? moves[0]!.token : null;
+}
+
 /** Work out the animation for a server update, or null if it does not fit this state. */
 function replay(game: GameState, update: GameUpdate): Pending | null {
   const { action } = update;
@@ -174,7 +181,15 @@ export const useGame = create<GameStore>((set, get) => ({
   leave: () => set({ game: null, remote: null, pending: null, message: '' }),
 
   restore: ({ game, names, seats }) =>
-    set({ game, names, seats, remote: null, pending: null, message: '' }),
+    set({
+      game,
+      names,
+      seats,
+      remote: null,
+      pending: null,
+      message: '',
+      face: game.die ?? get().face,
+    }),
 
   roll: (by = 'person') => {
     const { game, pending, seats, remote } = get();
