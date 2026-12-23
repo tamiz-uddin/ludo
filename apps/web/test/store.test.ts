@@ -1,3 +1,5 @@
+import { applyMove, applyRoll, createGame } from '@ludo/engine';
+import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
 import { selectCanAct, useGame } from '../lib/store.ts';
@@ -110,6 +112,103 @@ describe('bots', () => {
     store().rematch();
     expect(store().seats).toEqual({ red: 'person', blue: 'hard' });
     expect(store().game!.players).toEqual(['red', 'blue']);
+  });
+});
+
+describe('online play', () => {
+  const request = { roll: vi.fn(async () => {}), move: vi.fn(async () => {}) };
+  const seats = { red: 'person', yellow: 'person' } as const;
+
+  /** The updates a server would send for these dice and tokens. */
+  function serverUpdates(...actions: Action[]): GameUpdate[] {
+    let game = createGame(['red', 'yellow']);
+    return actions.map((action, i) => {
+      game = (action.kind === 'roll' ? applyRoll(game, action.value) : applyMove(game, action.token))
+        .state;
+      return { seq: i + 2, action, game, turnMs: null };
+    });
+  }
+  const join = (me: 'red' | 'yellow' = 'red', extra = {}) =>
+    store().sync({
+      me,
+      seq: 1,
+      game: createGame(['red', 'yellow']),
+      names,
+      seats,
+      inControl: true,
+      request,
+      ...extra,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store().leave();
+  });
+
+  it('asks the server instead of rolling, once per turn', () => {
+    join();
+    store().roll();
+    store().roll();
+    expect(request.roll).toHaveBeenCalledExactlyOnceWith(1);
+    expect(store().pending).toBeNull();
+  });
+
+  it('allows input again after a refusal', async () => {
+    join();
+    store().roll();
+    expect(selectCanAct(store())).toBe(false);
+    await vi.waitFor(() => expect(selectCanAct(store())).toBe(true));
+  });
+
+  it("ignores input on someone else's turn, or while a bot stands in", () => {
+    join('yellow');
+    store().roll();
+    store().leave();
+    join('red', { inControl: false });
+    store().roll();
+    expect(request.roll).not.toHaveBeenCalled();
+  });
+
+  it('plays updates one after another', () => {
+    join();
+    const [roll, move] = serverUpdates({ kind: 'roll', value: 6 }, { kind: 'move', token: 1 });
+    store().receive(roll!);
+    store().receive(move!);
+    expect(store().pending).toMatchObject({ kind: 'roll', value: 6 });
+    finishAnimation();
+    expect(store().pending).toMatchObject({ kind: 'move' });
+    finishAnimation();
+    expect(store().game).toEqual(move!.game);
+    store().receive(roll!); // A repeat changes nothing.
+    expect(store().pending).toBeNull();
+  });
+
+  it('jumps to the latest state after missing an update', () => {
+    join();
+    const [, move] = serverUpdates({ kind: 'roll', value: 6 }, { kind: 'move', token: 1 });
+    store().receive(move!);
+    expect(store()).toMatchObject({ pending: null, game: move!.game });
+  });
+
+  it('shows the right face after skipping a roll', () => {
+    join();
+    const [, , roll] = serverUpdates(
+      { kind: 'roll', value: 6 },
+      { kind: 'move', token: 1 },
+      { kind: 'roll', value: 4 },
+    );
+    store().receive(roll!);
+    expect(store()).toMatchObject({ pending: null, face: 4 });
+  });
+
+  it('keeps animating when only the seats change, and jumps ahead when behind', () => {
+    join();
+    const [roll, move] = serverUpdates({ kind: 'roll', value: 6 }, { kind: 'move', token: 1 });
+    store().receive(roll!);
+    join('red', { seq: 2, game: roll!.game });
+    expect(store().pending).not.toBeNull();
+    join('red', { seq: 3, game: move!.game });
+    expect(store()).toMatchObject({ pending: null, game: move!.game });
   });
 });
 

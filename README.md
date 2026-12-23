@@ -1,11 +1,12 @@
 # Ludo
 
-A 3D Ludo game for the browser, in development. Local play for two to four people or bots works; online play is planned.
+A 3D Ludo game for the browser, for two to four people or bots, on one device or online.
 
 ## Packages
 
-- `apps/web`: the Next.js app, with the setup menu, 3D board and local play.
+- `apps/web`: the whole application. Next.js serves the menus and 3D board, and `server/` runs online games with Socket.IO in the same process.
 - `packages/ai`: easy, medium and hard bots. Hard looks ahead with expectiminimax.
+- `packages/protocol`: the messages between app and server, checked with Zod.
 - `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness.
 
 ## Commands
@@ -16,10 +17,32 @@ A 3D Ludo game for the browser, in development. Local play for two to four peopl
     pnpm test:e2e    # plays full games in the installed Google Chrome
     pnpm typecheck
     pnpm build
+    pnpm start       # production, after a build
 
 To compare bots over many games: `pnpm --filter @ludo/ai arena hard medium 1000`
 
-In a game, `R` rolls and `1` to `4` move a token.
+The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
+
+In a game, `R` rolls and `1` to `4` move a token. The menu has sound and graphics settings.
+Automatic graphics switches to the fastest setting if two dice rolls in a row run below 35 frames a second.
+
+A local game survives a refresh, but not closing the tab.
+
+## Online play
+
+The server rolls the dice, checks every move and runs the turn clock. Rooms live in its memory,
+so restarting it ends every online game. It needs a host that runs one long-lived Node.js process,
+not a serverless one.
+
+Quick match seats strangers together with the default rules. The game starts 10 seconds after a second
+person joins, or almost at once when all four seats fill. It never adds bots to fill empty seats.
+
+A player has 30 seconds to act, or 10 while offline, before a bot steps in. They can take over again at any time.
+
+To play from other devices on your network, run `pnpm build` and `pnpm start`, then open
+`http://<this computer's address>:3000` on them.
+
+Settings are environment variables, listed in `apps/web/.env.example`.
 
 ## Rules
 

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: 'A 3D Ludo game for two to four players',
 };
 
-export const viewport: Viewport = { themeColor: '#12312e' };
+export const viewport: Viewport = { themeColor: '#12312e', viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

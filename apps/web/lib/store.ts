@@ -1,9 +1,11 @@
 import { HOME, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
 import type { Color, GameEvent, GameState, Move, Result, Rules } from '@ludo/engine';
+import type { GameUpdate } from '@ludo/protocol';
 import { create } from 'zustand';
 import { rollDie } from './dice.ts';
 import { PLAYER_STYLE } from './players.ts';
 import type { Names, Seats } from './players.ts';
+import type { SavedGame } from './saved.ts';
 
 /**
  * A result that is decided but still being animated. `game` stays at the old
@@ -21,10 +23,43 @@ export type Pending =
 
 type Actor = 'person' | 'bot';
 
+/** Set while the server runs the game. This device then only asks and animates. */
+export interface Remote {
+  readonly me: Color;
+  /** Number of the last update received. Later ones in `queue` are not yet shown. */
+  readonly seq: number;
+  readonly queue: readonly GameUpdate[];
+  /** A request is on its way, so further input would be refused. */
+  readonly asking: boolean;
+  /** The connection is up and this player, not a stand-in bot, controls the seat. */
+  readonly inControl: boolean;
+  readonly request: RemoteRequest;
+}
+
+/** Sends a request to the server. Resolves once it is accepted or refused. */
+export interface RemoteRequest {
+  roll: (seq: number) => Promise<unknown>;
+  move: (seq: number, token: number) => Promise<unknown>;
+}
+
+export interface RemoteSync {
+  me: Color;
+  seq: number;
+  game: GameState;
+  names: Names;
+  seats: Seats;
+  inControl: boolean;
+  request: RemoteRequest;
+}
+
+/** Skip ahead instead of animating when this many updates are waiting. */
+const MAX_QUEUE = 4;
+
 interface GameStore {
   game: GameState | null;
   names: Names;
   seats: Seats;
+  remote: Remote | null;
   pending: Pending | null;
   /** The face the die shows at rest. */
   face: number;
@@ -33,6 +68,8 @@ interface GameStore {
   start: (seats: Seats, names: Names, rules: Partial<Rules>) => void;
   rematch: () => void;
   leave: () => void;
+  /** Carry on with a local game saved earlier. */
+  restore: (saved: SavedGame) => void;
   /** Ignored unless it is that kind of player's turn, so people cannot play for bots. */
   roll: (by?: Actor) => void;
   move: (token: number, by?: Actor) => void;
@@ -40,6 +77,10 @@ interface GameStore {
   land: (id: number) => void;
   /** The animation is over, so make its result current. */
   settle: (id: number) => void;
+  /** Take on the server's view of the room, jumping to its game if this one is behind. */
+  sync: (room: RemoteSync) => void;
+  /** Animate one update from the server. */
+  receive: (update: GameUpdate) => void;
 }
 
 const DEFAULT_NAMES: Names = {
@@ -75,14 +116,40 @@ function isTurnOf(actor: Actor, game: GameState, seats: Seats): boolean {
 }
 
 /** Whether a person on this device can act now. */
-export function selectCanAct({ game, pending, seats }: GameStore): boolean {
-  return game !== null && pending === null && game.phase !== 'over' && isTurnOf('person', game, seats);
+export function selectCanAct({ game, pending, seats, remote }: GameStore): boolean {
+  if (game === null || pending !== null || game.phase === 'over') return false;
+  if (!remote) return isTurnOf('person', game, seats);
+  return (
+    game.current === remote.me &&
+    remote.inControl &&
+    !remote.asking &&
+    remote.queue.length === 0
+  );
+}
+
+/** Work out the animation for a server update, or null if it does not fit this state. */
+function replay(game: GameState, update: GameUpdate): Pending | null {
+  const { action } = update;
+  try {
+    if (action.kind === 'roll') {
+      const { events } = applyRoll(game, action.value);
+      const result = { state: update.game, events };
+      return { id: nextId++, kind: 'roll', value: action.value, landed: false, result };
+    }
+    const move = legalMoves(game).find((m) => m.token === action.token);
+    if (!move) return null;
+    const { events } = applyMove(game, action.token);
+    return { id: nextId++, kind: 'move', move, result: { state: update.game, events } };
+  } catch {
+    return null;
+  }
 }
 
 export const useGame = create<GameStore>((set, get) => ({
   game: null,
   names: DEFAULT_NAMES,
   seats: {},
+  remote: null,
   pending: null,
   face: 1,
   message: '',
@@ -92,6 +159,7 @@ export const useGame = create<GameStore>((set, get) => ({
       game: createGame(Object.keys(seats) as Color[], rules),
       seats,
       names,
+      remote: null,
       pending: null,
       face: 1,
       message: '',
@@ -103,11 +171,19 @@ export const useGame = create<GameStore>((set, get) => ({
     set({ game: createGame(game.players, game.rules), pending: null, face: 1, message: '' });
   },
 
-  leave: () => set({ game: null, pending: null, message: '' }),
+  leave: () => set({ game: null, remote: null, pending: null, message: '' }),
+
+  restore: ({ game, names, seats }) =>
+    set({ game, names, seats, remote: null, pending: null, message: '' }),
 
   roll: (by = 'person') => {
-    const { game, pending, seats } = get();
-    if (!game || pending || game.phase !== 'roll' || !isTurnOf(by, game, seats)) return;
+    const { game, pending, seats, remote } = get();
+    if (!game || pending || game.phase !== 'roll') return;
+    if (remote) {
+      if (by === 'person' && selectCanAct(get())) ask(remote.request.roll(remote.seq));
+      return;
+    }
+    if (!isTurnOf(by, game, seats)) return;
     const value = rollDie();
     set({
       pending: { id: nextId++, kind: 'roll', value, landed: false, result: applyRoll(game, value) },
@@ -116,10 +192,15 @@ export const useGame = create<GameStore>((set, get) => ({
   },
 
   move: (token, by = 'person') => {
-    const { game, pending, seats } = get();
-    if (!game || pending || !isTurnOf(by, game, seats)) return;
+    const { game, pending, seats, remote } = get();
+    if (!game || pending) return;
     const move = legalMoves(game).find((m) => m.token === token);
     if (!move) return;
+    if (remote) {
+      if (by === 'person' && selectCanAct(get())) ask(remote.request.move(remote.seq, token));
+      return;
+    }
+    if (!isTurnOf(by, game, seats)) return;
     set({
       pending: { id: nextId++, kind: 'move', move, result: applyMove(game, token) },
       message: '',
@@ -144,5 +225,71 @@ export const useGame = create<GameStore>((set, get) => ({
       pending: null,
       message: pending.kind === 'move' ? describe(pending.result.events, names) : message,
     });
+    playNext();
+  },
+
+  sync: ({ me, seq, game, names, seats, inControl, request }) => {
+    const { remote } = get();
+    const common = { names, seats };
+    if (remote && remote.me === me && seq <= remote.seq) {
+      set({ ...common, remote: { ...remote, inControl, request } });
+      return;
+    }
+    set({
+      ...common,
+      remote: { me, seq, queue: [], asking: false, inControl, request },
+      game,
+      pending: null,
+      message: '',
+    });
+  },
+
+  receive: (update) => {
+    const { remote, pending } = get();
+    if (!remote || update.seq <= remote.seq) return;
+    const next = { ...remote, seq: update.seq, asking: false };
+    const missedSome = update.seq !== remote.seq + 1;
+    // A hidden tab does not animate, so without this it would fall ever further behind.
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (missedSome || hidden || remote.queue.length >= MAX_QUEUE) {
+      set({
+        game: update.game,
+        remote: { ...next, queue: [] },
+        pending: null,
+        message: '',
+        ...(update.action.kind === 'roll' ? { face: update.action.value } : {}),
+      });
+      return;
+    }
+    set({ remote: { ...next, queue: [...remote.queue, update] } });
+    if (!pending) playNext();
   },
 }));
+
+/** Start animating the oldest waiting update. */
+function playNext() {
+  const { game, remote } = useGame.getState();
+  const update = remote?.queue[0];
+  if (!game || !remote || !update) return;
+  const pending = replay(game, update);
+  if (!pending) {
+    const latest = remote.queue.at(-1)!;
+    useGame.setState({ game: latest.game, remote: { ...remote, queue: [] }, pending: null });
+    return;
+  }
+  useGame.setState({
+    pending,
+    remote: { ...remote, queue: remote.queue.slice(1) },
+    ...(pending.kind === 'roll' ? { message: '' } : {}),
+  });
+}
+
+/** Block further input until the server answers. An accepted request also sends an update. */
+function ask(answer: Promise<unknown>) {
+  const setAsking = (asking: boolean) => {
+    const { remote } = useGame.getState();
+    if (remote) useGame.setState({ remote: { ...remote, asking } });
+  };
+  setAsking(true);
+  void answer.finally(() => setAsking(false));
+}

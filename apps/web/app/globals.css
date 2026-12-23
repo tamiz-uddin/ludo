@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* A phone held sideways, where height is precious. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
 @theme {
   --color-table: #12312e;
   --color-panel: #0c2321;

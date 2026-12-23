@@ -7,14 +7,15 @@ const PAUSE_MS = 450;
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
 
-/** Plays the turns of any colour a bot controls. */
+/** Plays the turns of any colour a bot controls. Online, the server does this. */
 export function useBots() {
   const game = useGame((s) => s.game);
   const seats = useGame((s) => s.seats);
+  const online = useGame((s) => s.remote !== null);
   const idle = useGame((s) => s.pending === null);
 
   useEffect(() => {
-    if (!game || !idle || game.phase === 'over') return;
+    if (online || !game || !idle || game.phase === 'over') return;
     const seat = seats[game.current] ?? 'person';
     if (seat === 'person') return;
 
@@ -32,5 +33,5 @@ export function useBots() {
     return () => {
       cancelled = true;
     };
-  }, [game, seats, idle]);
+  }, [game, seats, idle, online]);
 }

@@ -1,0 +1,68 @@
+type Env = Record<string, string | undefined>;
+
+export interface Config {
+  /** Address to listen on, or undefined for all of them. */
+  host: string | undefined;
+  port: number;
+  /** Web origins allowed to connect, or null for only pages served from this address. */
+  origins: ReadonlySet<string> | null;
+  /** Time a person has to act before a bot steps in. */
+  turnMs: number;
+  /** The same, for someone whose connection has dropped. */
+  offlineTurnMs: number;
+  /** How long someone can be offline in the lobby before losing their seat. */
+  lobbyGraceMs: number;
+  /** Wait for more strangers once a quick match has two. */
+  quickStartMs: number;
+  /** How long someone can be offline while a quick match gathers. */
+  quickGraceMs: number;
+  /** How long a room survives with nobody connected. */
+  emptyRoomMs: number;
+  /** Multiplies animation and bot delays. Tests use 0. */
+  pace: number;
+  maxRooms: number;
+  maxConnectionsPerIp: number;
+  /** Rooms created or joined per IP address each minute. */
+  entriesPerMinute: number;
+}
+
+export const DEFAULT_CONFIG: Config = {
+  host: undefined,
+  port: 3000,
+  origins: null,
+  turnMs: 30_000,
+  offlineTurnMs: 10_000,
+  lobbyGraceMs: 60_000,
+  quickStartMs: 10_000,
+  quickGraceMs: 5_000,
+  emptyRoomMs: 5 * 60_000,
+  pace: 1,
+  maxRooms: 2000,
+  maxConnectionsPerIp: 30,
+  entriesPerMinute: 20,
+};
+
+function number(env: Env, key: string, fallback: number): number {
+  const text = env[key];
+  if (text === undefined || text === '') return fallback;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${key} must be a positive number`);
+  return value;
+}
+
+export function readConfig(env: Env): Config {
+  const origins = env.WEB_ORIGINS
+    ? // Parsing catches typos, and drops trailing slashes that browsers never send.
+      new Set(env.WEB_ORIGINS.split(',').map((o) => new URL(o.trim()).origin))
+    : null;
+  return {
+    ...DEFAULT_CONFIG,
+    host: env.HOST || DEFAULT_CONFIG.host,
+    port: number(env, 'PORT', DEFAULT_CONFIG.port),
+    origins,
+    turnMs: number(env, 'TURN_MS', DEFAULT_CONFIG.turnMs),
+    offlineTurnMs: number(env, 'OFFLINE_TURN_MS', DEFAULT_CONFIG.offlineTurnMs),
+    quickStartMs: number(env, 'QUICK_START_MS', DEFAULT_CONFIG.quickStartMs),
+    pace: number(env, 'PACE', DEFAULT_CONFIG.pace),
+  };
+}

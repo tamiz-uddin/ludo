@@ -1,12 +1,15 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
-import { MathUtils, Quaternion, Vector3 } from 'three';
-import type { Group } from 'three';
+import { useRef } from 'react';
+import { CircleGeometry, MathUtils, Quaternion, Vector3 } from 'three';
+import type { BufferGeometry, Mesh } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { yardCentre } from '../../lib/layout.ts';
+import { reportFps } from '../../lib/settings.ts';
+import { play } from '../../lib/sound.ts';
 import { selectCanAct, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
+import { joined, tinted } from './geometry.ts';
 import { MAX_DELTA, timing } from './motion.ts';
 
 const SIZE = 0.95;
@@ -40,35 +43,38 @@ function facing(value: number): Quaternion {
   return new Quaternion().setFromUnitVectors(FACES[value]!, UP);
 }
 
-function Pips({ value }: { value: number }) {
-  const rotation = useMemo(
-    () => new Quaternion().setFromUnitVectors(FORWARD, FACES[value]!),
-    [value],
-  );
-  return (
-    <group quaternion={rotation}>
-      {PIPS[value]!.map(([x, y]) => (
-        <mesh key={`${x},${y}`} position={[x, y, SIZE / 2 + 0.002]}>
-          <circleGeometry args={[value === 1 ? 0.12 : 0.085, 20]} />
-          <meshStandardMaterial color={value === 1 ? '#c22b22' : '#20201e'} roughness={0.5} />
-        </mesh>
-      ))}
-    </group>
-  );
+let shape: BufferGeometry | null = null;
+
+/** The die and its pips as one shape. */
+function dieShape(): BufferGeometry {
+  if (shape) return shape;
+  const pips = Object.entries(PIPS).flatMap(([face, spots]) => {
+    const value = Number(face);
+    const turn = new Quaternion().setFromUnitVectors(FORWARD, FACES[value]!);
+    const pip = new CircleGeometry(value === 1 ? 0.12 : 0.085, 20);
+    return spots.map(([x, y]) =>
+      tinted(pip, value === 1 ? '#c22b22' : '#20201e')
+        .translate(x, y, SIZE / 2 + 0.002)
+        .applyQuaternion(turn),
+    );
+  });
+  const body = new RoundedBoxGeometry(SIZE, SIZE, SIZE, 4, 0.12);
+  shape = joined([tinted(body, '#fffaf0'), ...pips]);
+  return shape;
 }
 
 export function Die() {
-  const group = useRef<Group>(null);
-  const anim = useRef({ id: 0, time: 0 });
+  const mesh = useRef<Mesh>(null);
+  const anim = useRef({ id: 0, time: 0, frames: 0, startedAt: 0 });
+  const invalidate = useThree((s) => s.invalidate);
   const target = useRef(new Quaternion());
   const spin = useRef(new Quaternion());
-  const geometry = useMemo(() => new RoundedBoxGeometry(SIZE, SIZE, SIZE, 4, 0.12), []);
 
   useFrame((_, frameDelta) => {
     const delta = Math.min(frameDelta, MAX_DELTA);
     const { game, pending, face, land, settle } = useGame.getState();
     if (!game) return;
-    const { position, quaternion } = group.current!;
+    const { position, quaternion } = mesh.current!;
     const { roll, hold } = timing();
 
     // Keep travelling to the current player's yard even if they roll before it arrives.
@@ -78,17 +84,24 @@ export function Die() {
 
     if (pending?.kind === 'roll') {
       if (anim.current.id !== pending.id) {
-        anim.current = { id: pending.id, time: 0 };
+        anim.current = { id: pending.id, time: 0, frames: 0, startedAt: performance.now() };
+        play('roll');
         target.current.copy(facing(pending.value));
       }
       anim.current.time += delta;
+      anim.current.frames++;
+      invalidate();
       const t = roll === 0 ? 1 : Math.min(anim.current.time / roll, 1);
       // Unwind a spin that reaches zero exactly on the chosen face.
       spin.current.setFromAxisAngle(SPIN_AXIS, (1 - t) ** 2 * Math.PI * 7);
       quaternion.multiplyQuaternions(spin.current, target.current);
       position.y = REST + Math.abs(Math.cos(t * Math.PI * 2.5)) * (1 - t) * 2.2;
       if (t === 1) {
-        if (!pending.landed) land(pending.id);
+        if (!pending.landed) {
+          land(pending.id);
+          const seconds = (performance.now() - anim.current.startedAt) / 1000;
+          if (roll > 0) reportFps(anim.current.frames / seconds);
+        }
         const playable = pending.result.state.phase === 'move';
         if (anim.current.time >= roll + (playable ? 0 : hold)) settle(pending.id);
       }
@@ -101,7 +114,12 @@ export function Die() {
       return;
     }
     position.y = MathUtils.damp(position.y, REST, 12, delta);
-    quaternion.slerp(target.current.copy(facing(face)), 1 - Math.exp(-14 * delta));
+    target.current.copy(facing(face));
+    quaternion.slerp(target.current, 1 - Math.exp(-14 * delta));
+    const resting =
+      Math.hypot(position.x - x, position.y - REST, position.z - z) < 0.003 &&
+      quaternion.angleTo(target.current) < 0.003;
+    if (!resting) invalidate();
   });
 
   const click = (event: ThreeEvent<MouseEvent>) => {
@@ -111,24 +129,21 @@ export function Die() {
   };
 
   return (
-    <group ref={group} position={[0, 3, 0]}>
-      <mesh
-        geometry={geometry}
-        castShadow
-        onClick={click}
-        onPointerOver={() => {
-          const state = useGame.getState();
-          if (selectCanAct(state) && state.game?.phase === 'roll') {
-            document.body.style.cursor = 'pointer';
-          }
-        }}
-        onPointerOut={() => (document.body.style.cursor = '')}
-      >
-        <meshStandardMaterial color="#fffaf0" roughness={0.25} />
-      </mesh>
-      {[1, 2, 3, 4, 5, 6].map((value) => (
-        <Pips key={value} value={value} />
-      ))}
-    </group>
+    <mesh
+      ref={mesh}
+      geometry={dieShape()}
+      position={[0, 3, 0]}
+      castShadow
+      onClick={click}
+      onPointerOver={() => {
+        const state = useGame.getState();
+        if (selectCanAct(state) && state.game?.phase === 'roll') {
+          document.body.style.cursor = 'pointer';
+        }
+      }}
+      onPointerOut={() => (document.body.style.cursor = '')}
+    >
+      <meshStandardMaterial vertexColors roughness={0.3} />
+    </mesh>
   );
 }

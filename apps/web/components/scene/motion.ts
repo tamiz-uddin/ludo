@@ -1,3 +1,5 @@
+import { ANIMATION_MS } from '@ludo/protocol';
+
 /** Seconds each animation takes. All zero when the player prefers reduced motion. */
 export interface Timing {
   readonly roll: number;
@@ -6,7 +8,11 @@ export interface Timing {
   readonly hop: number;
 }
 
-const FULL: Timing = { roll: 0.9, hold: 1.1, hop: 0.19 };
+const FULL: Timing = {
+  roll: ANIMATION_MS.roll / 1000,
+  hold: ANIMATION_MS.hold / 1000,
+  hop: ANIMATION_MS.hop / 1000,
+};
 const NONE: Timing = { roll: 0, hold: 0, hop: 0 };
 
 let query: MediaQueryList | undefined;

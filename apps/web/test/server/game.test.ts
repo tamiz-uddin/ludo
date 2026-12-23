@@ -1,0 +1,273 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { DEFAULT_RULES, legalMoves } from '@ludo/engine';
+import type {
+  ClientEvents,
+  GameUpdate,
+  Reply,
+  RequestInput,
+  RequestName,
+  ResponseData,
+  RoomView,
+  ServerEvents,
+  Session,
+} from '@ludo/protocol';
+import { io } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_CONFIG, readConfig } from '../../server/config.ts';
+import type { Config } from '../../server/config.ts';
+import { attachGameServer } from '../../server/game.ts';
+
+type Client = Socket<ServerEvents, ClientEvents>;
+
+let server: ReturnType<typeof attachGameServer>;
+let port: number;
+let clients: Client[];
+
+async function boot(config: Partial<Config> = {}) {
+  const http = createServer();
+  server = attachGameServer(http, { ...DEFAULT_CONFIG, pace: 0, ...config });
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  port = (http.address() as AddressInfo).port;
+}
+
+function open(origin: string | null = `http://127.0.0.1:${port}`): Client {
+  const client: Client = io(`http://127.0.0.1:${port}`, {
+    transports: ['websocket'],
+    reconnection: false,
+    forceNew: true,
+    ...(origin === null ? {} : { extraHeaders: { origin } }),
+  });
+  clients.push(client);
+  return client;
+}
+
+function ask<K extends RequestName>(
+  client: Client,
+  event: K,
+  data: RequestInput<K>,
+): Promise<Reply<ResponseData<K>>> {
+  const send = client.timeout(2000).emitWithAck as (e: K, d: RequestInput<K>) => Promise<unknown>;
+  return send.call(client.timeout(2000), event, data) as Promise<Reply<ResponseData<K>>>;
+}
+
+async function must<K extends RequestName>(client: Client, event: K, data: RequestInput<K>) {
+  const reply = await ask(client, event, data);
+  if (!reply.ok) throw new Error(`${event}: ${reply.error}`);
+  return reply.data;
+}
+
+const settled = (client: Client) =>
+  new Promise<string>((resolve) => {
+    client.once('connect', () => resolve('connected'));
+    client.once('connect_error', () => resolve('refused'));
+  });
+
+const create = (client: Client, name = 'A') =>
+  must(client, 'room:create', { name, rules: DEFAULT_RULES });
+
+beforeEach(() => {
+  clients = [];
+});
+afterEach(async () => {
+  for (const client of clients) client.disconnect();
+  await server.close();
+});
+
+describe('connections', () => {
+  it('accepts only pages from its own address by default', async () => {
+    await boot();
+    expect(await settled(open())).toBe('connected');
+    expect(await settled(open('http://evil.test'))).toBe('refused');
+    expect(await settled(open('null'))).toBe('refused');
+    expect(await settled(open(null))).toBe('refused');
+  });
+
+  it('accepts only listed origins when there is a list', async () => {
+    await boot({ origins: new Set(['https://ludo.test']) });
+    expect(await settled(open('https://ludo.test'))).toBe('connected');
+    expect(await settled(open())).toBe('refused');
+  });
+
+  it('limits connections from one address', async () => {
+    await boot({ maxConnectionsPerIp: 2 });
+    expect(await settled(open())).toBe('connected');
+    const second = open();
+    expect(await settled(second)).toBe('connected');
+    expect(await settled(open())).toBe('refused');
+  });
+});
+
+describe('requests', () => {
+  it('refuses malformed data', async () => {
+    await boot();
+    const client = open();
+    const bad: [RequestName, unknown][] = [
+      ['room:create', null],
+      ['room:create', { name: '   ', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'x'.repeat(17), rules: DEFAULT_RULES }],
+      ['room:create', { name: 'a\u202Eb', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'A', rules: { ...DEFAULT_RULES, extra: 1 } }],
+      ['room:join', { code: '../..', name: 'A' }],
+      ['room:resume', { token: { $ne: null } }],
+      ['game:move', { seq: 1, token: 9 }],
+    ];
+    for (const [event, data] of bad) {
+      expect(await ask(client, event, data as never)).toEqual({ ok: false, error: 'INVALID' });
+    }
+  });
+
+  it('refuses game requests from outside a room, and unknown codes and tokens', async () => {
+    await boot();
+    const client = open();
+    expect(await ask(client, 'game:roll', { seq: 0 })).toMatchObject({ error: 'NOT_IN_ROOM' });
+    expect(await ask(client, 'room:join', { code: 'ZZZZZ', name: 'A' })).toMatchObject({
+      error: 'NOT_FOUND',
+    });
+    expect(await ask(client, 'room:resume', { token: 'x'.repeat(43) })).toMatchObject({
+      error: 'NOT_FOUND',
+    });
+  });
+
+  it('limits guesses at room codes, even across connections', async () => {
+    await boot({ entriesPerMinute: 3 });
+    const errors: unknown[] = [];
+    for (let i = 0; i < 5; i++) {
+      errors.push(await ask(open(), 'room:join', { code: 'ZZZZZ', name: 'A' }));
+    }
+    expect(errors.map((e) => (e as { error: string }).error)).toEqual([
+      'NOT_FOUND',
+      'NOT_FOUND',
+      'NOT_FOUND',
+      'RATE_LIMITED',
+      'RATE_LIMITED',
+    ]);
+  });
+
+  it('cuts off a client that floods the server', async () => {
+    await boot();
+    const client = open();
+    await settled(client);
+    const gone = new Promise((resolve) => client.once('disconnect', resolve));
+    for (let i = 0; i < 200; i++) client.emit('game:roll', { seq: 0 }, () => {});
+    await gone;
+    expect(client.connected).toBe(false);
+  });
+});
+
+describe('rooms', () => {
+  it('never shows a seat token to other players', async () => {
+    await boot();
+    const a = open();
+    const seen: RoomView[] = [];
+    a.on('room:state', (view) => seen.push(view));
+    const first = await create(a);
+    const second = await must(open(), 'room:join', { code: first.room.code, name: 'B' });
+    await expect.poll(() => seen.length).toBeGreaterThan(0);
+    expect(JSON.stringify(seen)).not.toContain(second.token);
+    expect(JSON.stringify(second.room)).not.toContain(first.token);
+  });
+
+  it('puts quick match players together, and never into a private room', async () => {
+    await boot();
+    const hidden = await create(open());
+    const first = await must(open(), 'room:quick', { name: 'B' });
+    const second = await must(open(), 'room:quick', { name: 'C' });
+    expect(second.room.code).toBe(first.room.code);
+    expect(first.room.code).not.toBe(hidden.room.code);
+    expect(second.room.startMs).toBeGreaterThan(0);
+  });
+
+  it('accepts a code in lower case', async () => {
+    await boot();
+    const { room } = await create(open());
+    const joined = await must(open(), 'room:join', { code: ` ${room.code.toLowerCase()} `, name: 'B' });
+    expect(joined.color).toBe('yellow');
+  });
+
+  it('moves a seat to a new connection and closes the old one', async () => {
+    await boot();
+    const old = open();
+    const { token, room } = await create(old);
+    const replaced = new Promise<void>((resolve) => old.once('session:replaced', resolve));
+    const again = await must(open(), 'room:resume', { token });
+    await replaced;
+    expect(again).toMatchObject({ color: 'red', room: { code: room.code } });
+    await expect.poll(() => old.connected).toBe(false);
+    expect(again.room.seats[0]!.connected).toBe(true);
+  });
+
+  it('revokes the token of someone who leaves', async () => {
+    await boot();
+    const a = open();
+    const { token } = await create(a);
+    await must(a, 'room:leave', {});
+    expect(server.registry.size).toBe(0);
+    expect(await ask(a, 'room:resume', { token })).toMatchObject({ error: 'NOT_FOUND' });
+  });
+});
+
+it('plays a whole game over sockets, with a dropped connection part way', async () => {
+  await boot();
+
+  /** Plays whenever it is this seat's turn, and records what it was sent. */
+  function autoplay(client: Client, session: Session) {
+    const seen: GameUpdate[] = [];
+    let live = true;
+    // Requests are limited to 20 a second, so act a little slower than that.
+    const act = (seq: number, game: RoomView['game']) => {
+      setTimeout(() => actNow(seq, game), 55);
+    };
+    const actNow = (seq: number, game: RoomView['game']) => {
+      if (!live || !game || game.phase === 'over' || game.current !== session.color) return;
+      if (game.phase === 'roll') void ask(client, 'game:roll', { seq }).catch(() => {});
+      else {
+        const { token } = legalMoves(game)[0]!;
+        void ask(client, 'game:move', { seq, token }).catch(() => {});
+      }
+    };
+    client.on('room:state', (view) => act(view.seq, view.game));
+    client.on('game:update', (update) => {
+      seen.push(update);
+      act(update.seq, update.game);
+    });
+    act(session.room.seq, session.room.game);
+    return { seen, stop: () => (live = false) };
+  }
+
+  const a = open();
+  let b = open();
+  const first = await create(a);
+  const second = await must(b, 'room:join', { code: first.room.code, name: 'B' });
+  const playerA = autoplay(a, first);
+  const playerB = autoplay(b, second);
+  await must(a, 'room:start', {});
+
+  await expect.poll(() => playerA.seen.length, { timeout: 20_000 }).toBeGreaterThan(10);
+  playerB.stop();
+  b.disconnect();
+  b = open();
+  const resumed = await must(b, 'room:resume', { token: second.token });
+  expect(resumed.color).toBe('yellow');
+  expect(resumed.room.game).not.toBeNull();
+  const again = autoplay(b, resumed);
+
+  await expect.poll(() => playerA.seen.length, { timeout: 20_000 }).toBeGreaterThan(20);
+  // A bot takes over this seat, which must not disturb the other player.
+  await must(b, 'room:leave', {});
+  await expect
+    .poll(() => playerA.seen.at(-1)!.game.phase, { timeout: 60_000, interval: 100 })
+    .toBe('over');
+  expect(playerA.seen.map((u) => u.seq)).toEqual(playerA.seen.map((_, i) => i + 2));
+  expect(again.seen.length).toBeGreaterThan(0);
+}, 90_000);
+
+describe('config', () => {
+  it('reads the list of allowed origins', () => {
+    expect(readConfig({}).origins).toBeNull();
+    const { origins } = readConfig({ WEB_ORIGINS: 'https://a.test/, https://b.test' });
+    expect([...origins!]).toEqual(['https://a.test', 'https://b.test']);
+    expect(() => readConfig({ WEB_ORIGINS: 'not a url' })).toThrow();
+  });
+});

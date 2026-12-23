@@ -1,14 +1,27 @@
 import type { Color } from '@ludo/engine';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import { LatheGeometry, MathUtils, Vector2, Vector3 } from 'three';
-import type { Group, Mesh } from 'three';
+import { useEffect, useRef } from 'react';
+import {
+  BoxGeometry,
+  ConeGeometry,
+  CylinderGeometry,
+  LatheGeometry,
+  MathUtils,
+  OctahedronGeometry,
+  SphereGeometry,
+  Vector2,
+  Vector3,
+} from 'three';
+import type { BufferGeometry, Group, Mesh } from 'three';
 import { route } from '../../lib/layout.ts';
 import type { Placement } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
+import { selectLow, useSettings } from '../../lib/settings.ts';
+import { play } from '../../lib/sound.ts';
 import { useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
+import { joined, tinted } from './geometry.ts';
 import { MAX_DELTA, timing } from './motion.ts';
 
 const PROFILE = [
@@ -21,11 +34,29 @@ const PROFILE = [
 ].map(([r, y]) => new Vector2(r, y));
 
 /** Matches the symbol shown beside each player's name. */
-function Topper({ color }: { color: Color }) {
-  if (color === 'red') return <sphereGeometry args={[0.2, 24, 16]} />;
-  if (color === 'green') return <coneGeometry args={[0.24, 0.42, 24]} />;
-  if (color === 'yellow') return <boxGeometry args={[0.32, 0.32, 0.32]} />;
-  return <octahedronGeometry args={[0.26]} />;
+const TOPPERS: Record<Color, () => BufferGeometry> = {
+  red: () => new SphereGeometry(0.2, 20, 12),
+  green: () => new ConeGeometry(0.24, 0.42, 20),
+  yellow: () => new BoxGeometry(0.32, 0.32, 0.32),
+  blue: () => new OctahedronGeometry(0.26),
+};
+
+const shapes = new Map<Color, BufferGeometry>();
+
+/** One shape per colour, shared by its four tokens. */
+function tokenShape(color: Color): BufferGeometry {
+  let shape = shapes.get(color);
+  if (!shape) {
+    const { hex } = PLAYER_STYLE[color];
+    shape = joined([
+      // A pale foot, so a token stands out on squares of its own colour.
+      tinted(new CylinderGeometry(0.35, 0.37, 0.09, 24), '#fffaf0').translate(0, 0.045, 0),
+      tinted(new LatheGeometry(PROFILE, 24), hex),
+      tinted(TOPPERS[color](), hex).translate(0, 0.72, 0),
+    ]);
+    shapes.set(color, shape);
+  }
+  return shape;
 }
 
 interface TokenProps {
@@ -38,10 +69,12 @@ interface TokenProps {
 export function Token({ color, token, placement, movable }: TokenProps) {
   const group = useRef<Group>(null);
   const ring = useRef<Mesh>(null);
-  const hop = useRef({ id: 0, time: 0, start: new Vector3() });
-  const body = useMemo(() => new LatheGeometry(PROFILE, 32), []);
+  const hop = useRef({ id: 0, time: 0, step: 0, start: new Vector3() });
   const initial = useRef(placement).current;
-  const { hex } = PLAYER_STYLE[color];
+  const invalidate = useThree((s) => s.invalidate);
+
+  // Frames are only drawn on request, so ask for one when there is somewhere to go.
+  useEffect(() => invalidate(), [invalidate, placement, movable]);
 
   useEffect(() => {
     if (!movable) document.body.style.cursor = '';
@@ -53,12 +86,15 @@ export function Token({ color, token, placement, movable }: TokenProps) {
   useFrame(({ clock }, frameDelta) => {
     const delta = Math.min(frameDelta, MAX_DELTA);
     const { position, scale } = group.current!;
-    if (ring.current) ring.current.scale.setScalar(1 + Math.sin(clock.elapsedTime * 5) * 0.1);
+    if (ring.current && timing().hop > 0 && !selectLow(useSettings.getState())) {
+      ring.current.scale.setScalar(1 + Math.sin(clock.elapsedTime * 5) * 0.1);
+      invalidate();
+    }
 
     const { pending, settle } = useGame.getState();
     if (pending?.kind === 'move' && pending.move.color === color && pending.move.token === token) {
       if (hop.current.id !== pending.id) {
-        hop.current = { id: pending.id, time: 0, start: position.clone().setY(TOP) };
+        hop.current = { id: pending.id, time: 0, step: 0, start: position.clone().setY(TOP) };
       }
       hop.current.time += delta;
 
@@ -76,21 +112,32 @@ export function Token({ color, token, placement, movable }: TokenProps) {
         MathUtils.lerp(pz, z, t),
       );
       scale.setScalar(MathUtils.damp(scale.x, 1, 12, delta));
-      if (progress >= stops.length) settle(pending.id);
+      const done = progress >= stops.length;
+      if (step > hop.current.step || done) play('hop');
+      hop.current.step = step;
+      if (done) settle(pending.id);
+      invalidate();
       return;
     }
 
     // Otherwise drift to the resting place. Captured tokens arc back to the yard this way.
-    if (timing().hop === 0) {
+    const dx = placement.x - position.x;
+    const dz = placement.z - position.z;
+    const distance = Math.hypot(dx, dz);
+    const resting =
+      distance < 0.003 &&
+      Math.abs(position.y - TOP) < 0.003 &&
+      Math.abs(scale.x - placement.scale) < 0.003;
+    if (timing().hop === 0 || resting) {
       position.set(placement.x, TOP, placement.z);
       scale.setScalar(placement.scale);
       return;
     }
-    const distance = Math.hypot(placement.x - position.x, placement.z - position.z);
     position.x = MathUtils.damp(position.x, placement.x, 7, delta);
     position.z = MathUtils.damp(position.z, placement.z, 7, delta);
     position.y = MathUtils.damp(position.y, TOP + (distance > 1 ? 1.6 : 0), 9, delta);
     scale.setScalar(MathUtils.damp(scale.x, placement.scale, 10, delta));
+    invalidate();
   });
 
   const select = (event: ThreeEvent<MouseEvent>) => {
@@ -101,17 +148,8 @@ export function Token({ color, token, placement, movable }: TokenProps) {
 
   return (
     <group ref={group} position={[initial.x, TOP, initial.z]} scale={initial.scale}>
-      {/* A pale foot, so a token stands out on squares of its own colour. */}
-      <mesh position-y={0.045} castShadow>
-        <cylinderGeometry args={[0.35, 0.37, 0.09, 32]} />
-        <meshStandardMaterial color="#fffaf0" roughness={0.4} />
-      </mesh>
-      <mesh geometry={body} castShadow>
-        <meshStandardMaterial color={hex} roughness={0.3} />
-      </mesh>
-      <mesh position-y={0.72} castShadow>
-        <Topper color={color} />
-        <meshStandardMaterial color={hex} roughness={0.3} />
+      <mesh geometry={tokenShape(color)} castShadow>
+        <meshStandardMaterial vertexColors roughness={0.3} />
       </mesh>
       {movable && (
         <>
@@ -126,7 +164,7 @@ export function Token({ color, token, placement, movable }: TokenProps) {
             onPointerOver={() => (document.body.style.cursor = 'pointer')}
             onPointerOut={() => (document.body.style.cursor = '')}
           >
-            <cylinderGeometry args={[0.5, 0.5, 1.1, 12]} />
+            <cylinderGeometry args={[0.6, 0.6, 1.1, 12]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
           </mesh>
         </>

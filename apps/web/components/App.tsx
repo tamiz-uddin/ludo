@@ -1,10 +1,32 @@
 'use client';
 
+import { useEffect, useSyncExternalStore } from 'react';
+import { useOnline } from '../lib/online.ts';
+import { keepLocalGame } from '../lib/saved.ts';
+import { loadSettings } from '../lib/settings.ts';
 import { useGame } from '../lib/store.ts';
 import { GameView } from './GameView.tsx';
-import { SetupForm } from './SetupForm.tsx';
+import { Home } from './Home.tsx';
+import { Lobby } from './Lobby.tsx';
+import { QuickLobby } from './QuickLobby.tsx';
+
+const noSubscription = () => () => {};
+const readInvite = () => new URLSearchParams(window.location.search).get('room') ?? '';
 
 export function App() {
   const playing = useGame((s) => s.game !== null);
-  return playing ? <GameView /> : <SetupForm />;
+  const inRoom = useOnline((s) => s.room !== null);
+  const isPublic = useOnline((s) => s.room?.isPublic ?? false);
+  const invite = useSyncExternalStore(noSubscription, readInvite, () => '');
+
+  useEffect(() => {
+    loadSettings();
+    useOnline.getState().restore();
+    return keepLocalGame();
+  }, []);
+
+  if (playing) return <GameView />;
+  if (inRoom) return isPublic ? <QuickLobby /> : <Lobby />;
+  // The key remounts the menu once the link's code is known, after hydration.
+  return <Home key={invite} invite={invite.slice(0, 7)} />;
 }

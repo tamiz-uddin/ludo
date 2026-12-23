@@ -2,10 +2,13 @@
 
 import { HOME, YARD, legalMoves } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { selectCanAct, useGame } from '../lib/store.ts';
+import { Menu } from './Menu.tsx';
+import { useSecondsLeft } from './useSecondsLeft.ts';
 
 function PlayerChip({ color }: { color: Color }) {
   const game = useGame((s) => s.game)!;
@@ -13,6 +16,8 @@ function PlayerChip({ color }: { color: Color }) {
   const seat = useGame((s) => s.seats[color] ?? 'person');
   const { hex, symbol, label } = PLAYER_STYLE[color];
   const active = game.phase !== 'over' && game.current === color;
+  const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
+  const you = useOnline((s) => s.me === color);
   const home = game.tokens[color].filter((p) => p === HOME).length;
   return (
     <li
@@ -24,9 +29,15 @@ function PlayerChip({ color }: { color: Color }) {
         {symbol}
       </span>
       <span className="min-w-0 leading-tight">
-        <span className="block truncate font-semibold">{seat === 'person' ? name : label}</span>
+        <span className="block truncate font-semibold">
+          {seat === 'person' ? name : label}
+          {you && <span className="sr-only"> (you)</span>}
+        </span>
         <span className="block text-sm whitespace-nowrap text-muted">
           {seat !== 'person' && `${LEVEL_LABEL[seat]}, `}
+          {you && 'You, '}
+          {online && !online.connected && 'Offline, '}
+          {online?.connected && online.away && 'Away, '}
           {home}/4<span className="sr-only"> home</span>
         </span>
       </span>
@@ -34,34 +45,18 @@ function PlayerChip({ color }: { color: Color }) {
   );
 }
 
-function LeaveButton() {
-  const leave = useGame((s) => s.leave);
-  const [asking, setAsking] = useState(false);
-  const style = 'rounded-lg bg-panel px-3 py-2 text-sm font-semibold';
-  if (!asking) {
-    return (
-      <button type="button" className={style} onClick={() => setAsking(true)}>
-        Leave
-      </button>
-    );
-  }
-  return (
-    <div className="flex gap-2">
-      <button type="button" className={style} onClick={leave}>
-        End this game
-      </button>
-      <button type="button" autoFocus className={style} onClick={() => setAsking(false)}>
-        Keep playing
-      </button>
-    </div>
-  );
-}
-
 function Results() {
   const { ranking } = useGame((s) => s.game)!;
   const names = useGame((s) => s.names);
-  const rematch = useGame((s) => s.rematch);
-  const leave = useGame((s) => s.leave);
+  const local = useGame.getState();
+  const online = useOnline.getState();
+  const isOnline = useGame((s) => s.remote !== null);
+  const isHost = useOnline((s) => s.room?.host === s.me);
+  const isPublic = useOnline((s) => s.room?.isPublic ?? false);
+  const myName = useOnline((s) => s.room?.seats.find((p) => p.color === s.me)?.name ?? '');
+  const busy = useOnline((s) => s.busy);
+  const primary = 'flex-1 rounded-lg bg-cream py-3 font-bold text-panel';
+  const secondary = 'flex-1 rounded-lg border border-line py-3 font-bold';
   return (
     <section
       aria-labelledby="results-title"
@@ -82,22 +77,44 @@ function Results() {
             </li>
           ))}
         </ol>
+        {isOnline && !isPublic && !isHost && (
+          <p className="mt-5 text-muted">Waiting for the host to play again.</p>
+        )}
         <div className="mt-6 flex gap-3">
-          <button
-            type="button"
-            autoFocus
-            onClick={rematch}
-            className="flex-1 rounded-lg bg-cream py-3 font-bold text-panel"
-          >
-            Play again
-          </button>
-          <button
-            type="button"
-            onClick={leave}
-            className="flex-1 rounded-lg border border-line py-3 font-bold"
-          >
-            Change players
-          </button>
+          {isOnline && isPublic && (
+            <button
+              type="button"
+              autoFocus
+              disabled={busy}
+              onClick={() => void online.quick(myName)}
+              className={primary}
+            >
+              New match
+            </button>
+          )}
+          {isOnline && (isPublic || !isHost) ? (
+            <button type="button" onClick={online.leave} className={secondary}>
+              Leave room
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                autoFocus
+                onClick={isOnline ? online.start : local.rematch}
+                className={primary}
+              >
+                Play again
+              </button>
+              <button
+                type="button"
+                onClick={isOnline ? online.toLobby : local.leave}
+                className={secondary}
+              >
+                Change players
+              </button>
+            </>
+          )}
         </div>
       </div>
     </section>
@@ -108,6 +125,29 @@ function whereIs(progress: number): string {
   if (progress === YARD) return 'in the yard';
   if (progress > 50) return 'in the home column';
   return `on step ${progress + 1}`;
+}
+
+/** Problems with the player's own connection or seat. */
+function OnlineBanner() {
+  const online = useGame((s) => s.remote !== null);
+  const connected = useOnline((s) => s.connected);
+  const away = useOnline((s) => s.room?.seats.find((p) => p.color === s.me)?.away ?? false);
+  const over = useGame((s) => s.game?.phase === 'over');
+  const back = useOnline((s) => s.back);
+  if (!online || over || (connected && !away)) return null;
+  return (
+    <div
+      role="alert"
+      className="absolute inset-x-3 top-1 z-10 mx-auto flex w-fit items-center gap-4 rounded-lg bg-cream px-4 py-2 font-semibold text-panel"
+    >
+      {connected ? 'A bot is playing for you.' : 'Connection lost. Reconnecting.'}
+      {connected && (
+        <button type="button" onClick={back} className="rounded-md bg-panel px-3 py-1.5 text-cream">
+          I&apos;m back
+        </button>
+      )}
+    </div>
+  );
 }
 
 function Controls() {
@@ -134,17 +174,29 @@ function Controls() {
   }, [roll, move]);
 
   const { hex } = PLAYER_STYLE[game.current];
+  const online = useGame((s) => s.remote !== null);
+  const seconds = useSecondsLeft(useOnline((s) => s.turnEndsAt));
+  const showTime = online && seconds !== null && game.phase !== 'over';
   let prompt = '';
   if (canRoll) prompt = `${names[game.current]} to roll.`;
   else if (moves.length > 0) prompt = 'Choose a token.';
-  else if (botTurn && message === '') prompt = `${names[game.current]} is playing.`;
+  else if ((botTurn || online) && game.phase !== 'over' && message === '') {
+    prompt = `${names[game.current]} is playing.`;
+  }
 
   return (
-    <footer className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <p role="status" className="min-h-6 w-full text-center sm:w-auto sm:min-w-72 sm:text-left">
+    <footer className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 bg-panel px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] short:w-48 short:flex-col short:flex-nowrap short:px-3">
+      <p role="status" className="min-h-12 w-full text-center sm:min-h-6 sm:w-auto sm:min-w-72 sm:text-left short:w-full short:min-w-0 short:text-center">
         {message} {prompt}
       </p>
-      <div className="flex min-h-12 items-center gap-2">
+      {showTime && (
+        <p className={`w-14 text-right tabular-nums ${seconds <= 10 ? 'font-bold' : 'text-muted'}`}>
+          {seconds}
+          <span aria-hidden> s</span>
+          <span className="sr-only"> seconds left</span>
+        </p>
+      )}
+      <div className="flex min-h-12 items-center gap-2 short:flex-wrap short:justify-center">
         {moves.length > 0 ? (
           moves.map((m) => (
             <button
@@ -178,16 +230,17 @@ export function Hud({ children }: { children: ReactNode }) {
   const game = useGame((s) => s.game)!;
   return (
     <>
-      <header className="flex items-start justify-between gap-3 p-3">
-        <ul className="grid min-w-0 grid-cols-2 gap-2 sm:flex">
+      <header className="flex items-start justify-between gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] short:w-44 short:flex-col-reverse short:items-stretch short:justify-end short:gap-2">
+        <ul className="grid min-w-0 grid-cols-2 gap-2 sm:flex short:grid short:grid-cols-1">
           {game.players.map((color) => (
             <PlayerChip key={color} color={color} />
           ))}
         </ul>
-        <LeaveButton />
+        <Menu />
       </header>
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 min-w-0 flex-1">
         {children}
+        <OnlineBanner />
         {game.phase === 'over' && <Results />}
       </div>
       <Controls />

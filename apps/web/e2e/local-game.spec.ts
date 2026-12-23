@@ -30,6 +30,13 @@ function playToEnd(page: Page): Promise<number> {
 test.describe('with reduced motion', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
+  // The board is drawn in software here, so use the lighter graphics to save time.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('ludo.settings', JSON.stringify({ sound: true, graphics: 'low' }));
+    });
+  });
+
   test('two players finish a game and start another', async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto('/');
@@ -46,6 +53,18 @@ test.describe('with reduced motion', () => {
     await expect(page.getByRole('status')).toContainText('Player A to roll');
     await expect(page.locator('header')).not.toContainText('4/4');
     expect(errors).toEqual([]);
+  });
+
+  test('a refresh keeps a local game', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Name for Red').fill('Player A');
+    await page.getByLabel('Yellow player').selectOption('person');
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await page.getByRole('button', { name: 'Roll' }).click();
+    await expect(page.getByRole('status')).toContainText('Player A rolled');
+    const turn = await page.locator('header [aria-current]').textContent();
+    await page.reload();
+    await expect(page.locator('header [aria-current]')).toHaveText(turn!);
   });
 
   test('a person plays a full game against a hard bot', async ({ page }) => {
@@ -86,6 +105,17 @@ test.describe('with reduced motion', () => {
   });
 });
 
+test('fits a phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  const board = (await page.locator('canvas').boundingBox())!;
+  expect(board.height).toBeGreaterThan(340);
+  expect(board.width).toBeGreaterThan(340);
+  await expect(page.getByRole('button', { name: 'Roll' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Menu' })).toBeInViewport({ ratio: 1 });
+});
+
 test('animated turns run by keyboard, and leaving returns to setup', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
@@ -94,7 +124,8 @@ test('animated turns run by keyboard, and leaving returns to setup', async ({ pa
   await expect(page.getByRole('status')).toContainText('Red to roll');
   await page.keyboard.press('r');
   await expect(page.getByRole('status')).toContainText(/Red rolled [1-6]/, { timeout: 20_000 });
-  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
   await page.getByRole('button', { name: 'End this game' }).click();
   await expect(page.getByRole('button', { name: 'Start game' })).toBeVisible();
   expect(errors).toEqual([]);

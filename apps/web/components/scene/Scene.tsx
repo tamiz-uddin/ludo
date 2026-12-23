@@ -3,10 +3,11 @@
 import { legalMoves } from '@ludo/engine';
 import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Vector3 } from 'three';
 import type { PerspectiveCamera } from 'three';
 import { placements } from '../../lib/layout.ts';
+import { selectLow, useSettings } from '../../lib/settings.ts';
 import { selectCanAct, useGame } from '../../lib/store.ts';
 import { Board } from './Board.tsx';
 import { Die } from './Die.tsx';
@@ -28,6 +29,7 @@ const EXTENT = [-HALF_BOARD, HALF_BOARD].flatMap((x) => [
 function FitCamera() {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useThree((s) => s.controls) as { target: Vector3; update: () => void } | null;
+  const invalidate = useThree((s) => s.invalidate);
   const aspect = useThree((s) => s.size.width / s.size.height);
 
   useLayoutEffect(() => {
@@ -58,7 +60,15 @@ function FitCamera() {
     camera.lookAt(target);
     controls?.target.copy(target);
     controls?.update();
-  }, [camera, controls, aspect]);
+    invalidate();
+  }, [camera, controls, aspect, invalidate]);
+  return null;
+}
+
+/** Draw a frame whenever the game changes. Otherwise nothing moves, which saves battery. */
+function WakeOnChange() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => useGame.subscribe(() => invalidate()), [invalidate]);
   return null;
 }
 
@@ -85,22 +95,26 @@ function Tokens() {
 }
 
 export function Scene() {
+  const low = useSettings(selectLow);
+  const shadowSize = window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
   return (
     <Canvas
       flat
       shadows="percentage"
-      dpr={[1, 2]}
+      frameloop="demand"
+      dpr={low ? 1 : [1, 2]}
       camera={{ fov: FOV, position: [0, 20, 12] }}
       aria-label="Ludo board. Use the buttons below to play without it."
       role="img"
     >
       <FitCamera />
+      <WakeOnChange />
       <hemisphereLight args={['#fff6e4', '#6d7f74', 1.5]} />
       <directionalLight
         position={[-7, 15, 6]}
         intensity={1.9}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
+        castShadow={!low}
+        shadow-mapSize={[shadowSize, shadowSize]}
         shadow-camera-left={-12}
         shadow-camera-right={12}
         shadow-camera-top={12}

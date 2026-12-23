@@ -4,7 +4,11 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@ludo/web", "dev"],
+      "runtimeArgs": [
+        "--filter",
+        "@ludo/web",
+        "dev"
+      ],
       "port": 3000
     }
   ]
