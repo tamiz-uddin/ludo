@@ -93,6 +93,14 @@ describe('sixes', () => {
     expect(state).toMatchObject({ current: 'red', phase: 'roll', consecutiveSixes: 1 });
   });
 
+  it('counts every roll and six, also the ones that cannot be played', () => {
+    let state = setup({ red: [0, -1, -1, -1] });
+    state = roll(play(play(state, 6, 0), 6, 0), 6); // Forfeited.
+    expect(state).toMatchObject({ rolls: { red: 3, yellow: 0 }, sixes: { red: 3, yellow: 0 } });
+    state = roll(state, 2); // Yellow has no token out.
+    expect(state).toMatchObject({ rolls: { red: 3, yellow: 1 }, sixes: { red: 3, yellow: 0 } });
+  });
+
   it('can be allowed without limit', () => {
     let state = setup({ red: [0, -1, -1, -1] }, { rules: { threeSixesForfeit: false } });
     state = play(play(state, 6, 0), 6, 0);
@@ -111,6 +119,7 @@ describe('captures', () => {
       move: { captures: [{ color: 'yellow', token: 0 }] },
     });
     expect(result.state.captures).toMatchObject({ red: 1, green: 0, yellow: 0, blue: 0 });
+    expect(result.state.lost).toMatchObject({ red: 0, green: 0, yellow: 1, blue: 0 });
   });
 
   it('cannot touch a pair, but can pass it', () => {
@@ -215,30 +224,19 @@ describe('finishing', () => {
 });
 
 describe('shorter games', () => {
-  const short = { tokensToFinish: 2 } as const;
+  const rules = { tokensToFinish: 2 } as const;
 
-  it('end once a player has enough tokens home, leaving the others where they are', () => {
-    const start = setup({ red: [53, 56, 20, -1], yellow: [10, -1, -1, -1] }, { rules: short });
-    const end = play(start, 3, 0);
-    expect(end).toMatchObject({ phase: 'over', ranking: ['red', 'yellow'] });
-    expect(end.tokens.red).toEqual([56, 56, 20, -1]);
+  it('give everyone two tokens', () => {
+    const game = createGame(['red', 'yellow'], rules);
+    expect(game.tokens).toMatchObject({ red: [-1, -1], green: [], yellow: [-1, -1] });
+    expect(movable(game, 6)).toEqual([0, 1]);
   });
 
-  it('take the tokens left over off the board when others play on for places', () => {
-    // Red's other tokens are a pair on ring 20, which would block green.
-    const start = setup(
-      { red: [53, 56, 20, 20], green: [5, -1, -1, -1] },
-      { players: ['red', 'green', 'yellow'], rules: { ...short, blocks: true } },
-    );
-    const state = play(start, 3, 0);
-    expect(state).toMatchObject({ phase: 'roll', current: 'green', ranking: ['red'] });
-    expect(state.tokens.red).toEqual([56, 56, -1, -1]);
-    expect(movable(state, 2)).toEqual([0]);
-  });
-
-  it('carry on until then', () => {
-    const start = setup({ red: [53, 20, -1, -1] }, { rules: short });
+  it('end once both are home', () => {
+    const start = setup({ red: [53, 20], yellow: [10, -1] }, { rules });
     expect(play(start, 3, 0)).toMatchObject({ phase: 'roll', current: 'red', ranking: [] });
+    const end = play(setup({ red: [53, 56], yellow: [10, -1] }, { rules }), 3, 0);
+    expect(end).toMatchObject({ phase: 'over', ranking: ['red', 'yellow'] });
   });
 });
 
@@ -261,11 +259,13 @@ describe('the board for six', () => {
     expect(ringIndex(board, 'red', 77)).toBeNull();
   });
 
-  it('has three safe squares to a stretch', () => {
-    expect(board.safe.size).toBe(18);
-    // Green 4 is ring 17, which is only safe on this board.
-    const state = play(setup({ red: [15, -1, -1, -1], green: [4, -1, -1, -1] }, options), 2, 0);
-    expect(state.tokens).toMatchObject({ red: [17, -1, -1, -1], green: [4, -1, -1, -1] });
+  it('has two safe squares to a stretch', () => {
+    expect(board.safe.size).toBe(12);
+    // Green 8 is its star, on ring 21. Green 4, on ring 17, is an ordinary square.
+    const star = play(setup({ red: [19, -1, -1, -1], green: [8, -1, -1, -1] }, options), 2, 0);
+    expect(star.tokens).toMatchObject({ red: [21, -1, -1, -1], green: [8, -1, -1, -1] });
+    const plain = play(setup({ red: [15, -1, -1, -1], green: [4, -1, -1, -1] }, options), 2, 0);
+    expect(plain.tokens).toMatchObject({ red: [17, -1, -1, -1], green: [-1, -1, -1, -1] });
   });
 
   it('allows captures past the end of the shorter ring', () => {
@@ -276,7 +276,7 @@ describe('the board for six', () => {
   });
 
   it('is won by bringing two tokens home by exact roll', () => {
-    const start = setup({ red: [80, 82, -1, -1] }, { ...options, rules: SIX_PLAYER_RULES });
+    const start = setup({ red: [80, 82] }, { ...options, rules: SIX_PLAYER_RULES });
     expect(roll(start, 3)).toMatchObject({ phase: 'roll', current: 'green' });
     expect(play(start, 2, 0)).toMatchObject({ phase: 'over', ranking: ['red'] });
   });

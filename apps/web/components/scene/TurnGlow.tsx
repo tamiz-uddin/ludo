@@ -16,8 +16,8 @@ export function TurnGlow() {
   const placed = useRef(false);
   const invalidate = useThree((s) => s.invalidate);
   const { photo } = useGame(selectLayout);
-  // Around a whole square yard, or just outside a round photo.
-  const size = (photo.round ? photo.size + 0.26 : 6) * PICTURE;
+  // Around a whole square yard, or just outside a round one's coloured band.
+  const size = (photo.round ? photo.size + photo.band * 2 + 0.06 : 6) * PICTURE;
 
   useFrame((_, frameDelta) => {
     const state = useGame.getState();

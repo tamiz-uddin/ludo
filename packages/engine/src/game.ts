@@ -1,4 +1,4 @@
-import { BOARDS, TOKENS_PER_PLAYER, YARD, boardOf, perColor, ringIndex } from './board.ts';
+import { BOARDS, YARD, boardOf, perColor, ringIndex } from './board.ts';
 import type { BoardSize, Color } from './board.ts';
 import { hasFinished, moverOf, sideOf } from './teams.ts';
 import { DEFAULT_RULES, RuleError } from './types.ts';
@@ -16,12 +16,13 @@ export function createGame(
   if (rules.teams && (board !== 4 || players.length !== 4)) {
     throw new RuleError('INVALID_PLAYERS', 'A team game needs the board for 4, with every colour');
   }
+  const allRules = { ...DEFAULT_RULES, ...rules };
   return {
     board,
-    rules: { ...DEFAULT_RULES, ...rules },
+    rules: allRules,
     players,
     tokens: perColor((c) =>
-      players.includes(c) ? Array<number>(TOKENS_PER_PLAYER).fill(YARD) : [],
+      players.includes(c) ? Array<number>(allRules.tokensToFinish).fill(YARD) : [],
     ),
     current: players[0]!,
     phase: 'roll',
@@ -29,6 +30,9 @@ export function createGame(
     consecutiveSixes: 0,
     sinceSix: perColor(() => 0),
     captures: perColor(() => 0),
+    lost: perColor(() => 0),
+    rolls: perColor(() => 0),
+    sixes: perColor(() => 0),
     ranking: [],
   };
 }
@@ -133,14 +137,18 @@ export function applyRoll(state: GameState, value: number): Result {
   const events: GameEvent[] = [{ type: 'rolled', color, value }];
   const consecutiveSixes = value === 6 ? state.consecutiveSixes + 1 : 0;
 
-  const sinceSix = { ...state.sinceSix, [color]: value === 6 ? 0 : state.sinceSix[color] + 1 };
+  const counts = {
+    sinceSix: { ...state.sinceSix, [color]: value === 6 ? 0 : state.sinceSix[color] + 1 },
+    rolls: { ...state.rolls, [color]: state.rolls[color] + 1 },
+    sixes: value === 6 ? { ...state.sixes, [color]: state.sixes[color] + 1 } : state.sixes,
+  };
 
   if (state.rules.threeSixesForfeit && consecutiveSixes === 3) {
     events.push({ type: 'forfeited', color });
-    return after(events, passTurn({ ...state, sinceSix }));
+    return after(events, passTurn({ ...state, ...counts }));
   }
 
-  const rolled: GameState = { ...state, phase: 'move', die: value, consecutiveSixes, sinceSix };
+  const rolled: GameState = { ...state, phase: 'move', die: value, consecutiveSixes, ...counts };
   if (legalMoves(rolled).length > 0) return { state: rolled, events };
 
   events.push({ type: 'noMove', color });
@@ -158,14 +166,18 @@ export function applyMove(state: GameState, token: number): Result {
   const { home } = boardOf(state);
   const tokens: Record<Color, readonly number[]> = { ...state.tokens };
   tokens[color] = tokens[color].with(token, move.to);
-  for (const hit of move.captures) tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);
+  const lost: Record<Color, number> = { ...state.lost };
+  for (const hit of move.captures) {
+    tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);
+    lost[hit.color]++;
+  }
 
   const events: GameEvent[] = [{ type: 'moved', move }];
   const captures =
     move.captures.length > 0
       ? { ...state.captures, [current]: state.captures[current] + 1 }
       : state.captures;
-  let moved: GameState = { ...state, tokens, captures };
+  let moved: GameState = { ...state, tokens, captures, lost };
 
   if (hasFinished(moved, color)) {
     const ranking = [...state.ranking, color];
@@ -176,8 +188,6 @@ export function applyMove(state: GameState, token: number): Result {
       events.push({ type: 'gameOver', ranking: final });
       return { state: { ...moved, ranking: final, phase: 'over', die: null }, events };
     }
-    // In a shorter game some tokens are left over. They get out of everyone's way.
-    tokens[color] = tokens[color].map((p) => (p === home ? p : YARD));
     // In a team game the turn goes on as usual, now with the partner's tokens.
     if (!rules.teams) return after(events, passTurn(moved));
   }

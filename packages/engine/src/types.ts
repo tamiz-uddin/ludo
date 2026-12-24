@@ -1,10 +1,10 @@
 import type { BoardSize, Color } from './board.ts';
 
-/** How many of a player's four tokens have to get home. */
-export const FINISHES = [1, 2, 4] as const;
+/** How many tokens a player can have. */
+export const FINISHES = [2, 4] as const;
 
 export interface Rules {
-  /** Fewer than four makes a shorter game. The other tokens then leave the board. */
+  /** How many tokens each player has, all of which have to get home. Two makes a shorter game. */
   tokensToFinish: (typeof FINISHES)[number];
   /** Partners sit opposite each other and win together. Needs the board for four, with all its colours. */
   teams: boolean;
@@ -32,8 +32,8 @@ export const DEFAULT_RULES: Readonly<Rules> = {
 };
 
 /**
- * The board for six uses these. With the usual rules a game there lasts well over an hour, because
- * tokens are often captured before they get home. These bring it down to about 35 minutes.
+ * The board for six uses these. With four tokens a game there lasts about two hours, because they
+ * are often captured before they get home. With two it takes about 20 minutes.
  */
 export const SIX_PLAYER_RULES: Readonly<Rules> = {
   ...DEFAULT_RULES,
@@ -60,6 +60,10 @@ export interface GameState {
   readonly sinceSix: Readonly<Record<Color, number>>;
   /** Moves each colour has made that captured. */
   readonly captures: Readonly<Record<Color, number>>;
+  /** Tokens each colour has had sent back to its yard. */
+  readonly lost: Readonly<Record<Color, number>>;
+  readonly rolls: Readonly<Record<Color, number>>;
+  readonly sixes: Readonly<Record<Color, number>>;
   /** Finishing order, winner first. Once a team game is over, the winning pair comes first. */
   readonly ranking: readonly Color[];
 }

@@ -9,8 +9,6 @@ export function perColor<T>(value: (color: Color) => T): Record<Color, T> {
   return Object.fromEntries(ALL_COLORS.map((c) => [c, value(c)])) as Record<Color, T>;
 }
 
-export const TOKENS_PER_PLAYER = 4;
-
 /** Shared squares from one colour's start to the next. */
 export const SQUARES_PER_COLOR = 13;
 const HOME_COLUMN = 5;
@@ -41,8 +39,10 @@ export interface Board {
   readonly safe: ReadonlySet<number>;
 }
 
-/** `safe` lists the safe squares of one colour's stretch, counted from its start. */
-function createBoard(size: BoardSize, colors: readonly Color[], safe: readonly number[]): Board {
+/** The safe squares of each colour's stretch: its start, and a star eight squares on. */
+const SAFE = [0, 8];
+
+function createBoard(size: BoardSize, colors: readonly Color[]): Board {
   const ringSize = size * SQUARES_PER_COLOR;
   // A token turns off one square short of its own start, and never stands on that square.
   const lastRing = ringSize - 2;
@@ -54,15 +54,14 @@ function createBoard(size: BoardSize, colors: readonly Color[], safe: readonly n
     lastRing,
     home: lastRing + HOME_COLUMN + 1,
     start: Object.fromEntries(colors.map((color, i) => [color, starts[i]!])),
-    safe: new Set(starts.flatMap((start) => safe.map((square) => start + square))),
+    safe: new Set(starts.flatMap((start) => SAFE.map((square) => start + square))),
   };
 }
 
 export const BOARDS: Readonly<Record<BoardSize, Board>> = {
-  4: createBoard(4, ['red', 'green', 'yellow', 'blue'], [0, 8]),
-  // Similar colours sit apart. With six players there are far more captures, so there is an extra
-  // star in each stretch. Without it, few tokens would ever get round.
-  6: createBoard(6, ['red', 'green', 'pink', 'blue', 'yellow', 'purple'], [0, 4, 8]),
+  4: createBoard(4, ['red', 'green', 'yellow', 'blue']),
+  // Similar colours sit apart.
+  6: createBoard(6, ['red', 'green', 'pink', 'blue', 'yellow', 'purple']),
 };
 
 /** The colours on the board for four. */

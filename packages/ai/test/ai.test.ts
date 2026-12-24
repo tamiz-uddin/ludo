@@ -1,7 +1,7 @@
 import { BOARDS, SIX_PLAYER_RULES, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
-import { LEVELS, chooseMove } from '../src/index.ts';
+import { LEVELS, chooseMove, winChances } from '../src/index.ts';
 import type { Level } from '../src/index.ts';
 import { seededRandom } from '../scripts/play.ts';
 
@@ -65,10 +65,35 @@ describe.each(['hard', 'expert'] as const)('%s bot', (level) => {
 it.each(['medium', 'hard', 'expert'] as const)('%s bot captures on the board for six', (level) => {
   const game = createGame(BOARDS[6].colors, SIX_PLAYER_RULES, 6);
   // Purple 1 is ring 66, two ahead of red's first token.
-  const tokens = { ...game.tokens, red: [64, 20, -1, -1], purple: [1, -1, -1, -1] };
+  const tokens = { ...game.tokens, red: [64, 20], purple: [1, -1] };
   expect(bot(level)(applyRoll({ ...game, tokens }, 2).state)).toBe(0);
 });
 
 it.each(LEVELS)('%s bot refuses a state with nothing to choose', (level) => {
   expect(() => chooseMove(createGame(['red', 'yellow']), level)).toThrow();
+});
+
+describe('chances of winning', () => {
+  const total = (chances: object) => Object.values(chances).reduce((a, b) => a + b, 0);
+
+  it('add up to one, and favour whoever is ahead', () => {
+    const chances = winChances(position({ red: [HOME, HOME, HOME, 50], yellow: [-1, -1, -1, 3] }, 1))!;
+    expect(Object.keys(chances)).toEqual(['red', 'yellow']);
+    expect(total(chances)).toBeCloseTo(1);
+    expect(chances.red).toBeGreaterThan(0.9);
+  });
+
+  it('leave out someone who has finished, and stop when the game does', () => {
+    const game = createGame(['red', 'green', 'yellow']);
+    const chances = winChances({ ...game, ranking: ['red'], current: 'green' })!;
+    expect(Object.keys(chances)).toEqual(['green', 'yellow']);
+    expect(total(chances)).toBeCloseTo(1);
+    expect(winChances({ ...game, phase: 'over' })).toBeNull();
+  });
+
+  it('are the same for partners', () => {
+    const chances = winChances(createGame(['red', 'green', 'yellow', 'blue'], { teams: true }))!;
+    expect(chances.red).toBe(chances.yellow);
+    expect(chances.red! + chances.green!).toBeCloseTo(1);
+  });
 });

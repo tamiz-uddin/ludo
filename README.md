@@ -1,12 +1,13 @@
 # Ludo
 
-A 3D Ludo game for the browser, for two to four people or bots on one device, or up to six people online.
+A 3D Ludo game for the browser, for two to four people or bots on one device, or up to six online.
 
 ## Packages
 
 - `apps/web`: the whole application. Next.js serves the menus and 3D board, and `server/` runs online games with Socket.IO in the same process.
 - `packages/ai`: easy, medium, hard and expert bots. Hard and Expert look ahead with expectiminimax. Hard judges
-  positions with a formula, and Expert with a small neural network that learnt by playing itself.
+  positions with a formula, and Expert with a small neural network that learnt by playing itself. With six
+  players Hard uses that network too, and looks less far ahead.
 - `packages/protocol`: the messages between app and server, checked with Zod.
 - `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness. Its lively dice
   (`src/dice.ts`) make sixes and captures likelier depending on the game. They treat every player alike, and a switch in
@@ -22,6 +23,9 @@ A 3D Ludo game for the browser, for two to four people or bots on one device, or
     pnpm build
     pnpm start       # production, after a build
 
+The browser tests draw the 3D board on the graphics card. On a computer without one, run them with `E2E_SOFTWARE=1`, which
+takes about five times as long.
+
 To compare bots over many games: `pnpm --filter @ludo/ai arena hard medium 1000`
 
 To train a new expert bot, give a file for the weights, the minutes and the number of threads. If the file exists,
@@ -29,6 +33,12 @@ training continues from it. Then pack the result into the app:
 
     pnpm --filter @ludo/ai train /path/to/weights.bin 20 8
     pnpm --filter @ludo/ai pack-weights /path/to/weights.bin
+
+The expert has separate weights for team games and for the board for six. To train or pack those, add `team` or `six`:
+
+    pnpm --filter @ludo/ai train /path/to/six.bin 20 8 0.005 0.0005 0.8 six
+    pnpm --filter @ludo/ai pack-weights /path/to/six.bin six
+    pnpm --filter @ludo/ai arena expert hard 100 6
 
 The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
 
@@ -76,8 +86,8 @@ so restarting it ends every online game. It needs a host that runs one long-live
 not a serverless one.
 
 Quick match seats strangers together with the default rules. The game starts 10 seconds after a second
-person joins, or almost at once when all four seats fill. With six seats it waits 30 seconds. It adds no bots, except in a two against two match, where they
-take the empty seats.
+person joins, or almost at once when all four seats fill. With six seats it waits 30
+seconds. It adds no bots, except in a two against two match, where they take the empty seats.
 
 In the lobby of a two against two room, players choose partners by changing seats. Anyone can take a free or bot's seat, and
 the host can also swap with a person. Bots fill the seats still empty when the host starts.
@@ -97,6 +107,24 @@ the menu. It then plays until they press I'm back, even if their connection drop
 The host of a room can pause the game from the menu. Nobody can roll or move, bots included, until the host resumes it. The
 player whose turn it is then gets their whole time again. If the host leaves for good, the next host can resume. A pause ends
 by itself after 10 minutes, so nobody is left waiting. Quick matches have no host, so they cannot be paused.
+
+The **Stats** button in a game shows each player's chance of winning, progress, rolls, sixes, captures and lost tokens. The
+expert's neural network estimates the chances, so they are a guide and not exact.
+
+## Leaderboard
+
+The leaderboard on the first screen ranks online players by wins, over the last seven days or all time. With the same
+wins, whoever played fewer matches is ahead.
+
+- A match counts once two or more people have started it and someone wins. Bots are not listed.
+- Leaving early counts as a loss. A win does not count if a bot was playing for that person at the end.
+- There are no accounts. Each browser makes up a secret id and keeps it in local storage, so clearing the browser's data or
+  changing device starts a new entry. Someone determined can use several browsers to win against themselves.
+- The server stores a hash of the id, the last name used, and the time and result of each match. Names are public, are not
+  checked, and stay until you delete them.
+
+It is one SQLite file, `apps/web/data/ludo.db`, which Git ignores and updates leave alone. Set `DATA_FILE` to keep it
+somewhere else. Include it in your backups, with the `-wal` file next to it.
 
 To play from other devices on your network, run `pnpm build` and `pnpm start`, then open
 `http://<this computer's address>:3000` on them.
@@ -148,9 +176,8 @@ with blue. It changes these rules:
 - The first pair with all eight tokens home wins, and the game ends there.
 
 Six players is another game type, for online games only. It has a hexagonal board with purple and pink as well, and seats
-two to six people. There are 78 shared squares, with three safe ones in each player's stretch. The first player with two
-tokens home wins, because a full game with six takes over an hour. "Long game", in the room settings, plays it anyway. If
-players go on for places in a short game, a finished player's other tokens leave the board. No bots can be seated, but a
-medium bot still plays for someone who leaves, loses their connection or asks it to. It does not join the next game.
+two to six. There are 78 shared squares. Each colour has two safe ones: its start, marked with an arrow, and its star.
+Everyone has two tokens, and the first to bring both home wins, which takes about 20 minutes. "Long game", in the room
+settings, gives everyone four tokens and takes about two hours.
 
 Each rule that varies between households is a flag in `packages/engine/src/types.ts`.

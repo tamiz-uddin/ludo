@@ -1,4 +1,4 @@
-import { BOARDS, createGame } from '@ludo/engine';
+import { BOARDS, SIX_PLAYER_RULES, createGame } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
 import { unpackWeights } from '../src/expert.ts';
@@ -42,6 +42,17 @@ describe('network', () => {
     expect(asGreen).toBeCloseTo(asRed, 5);
   });
 
+  it('knows the board for six, and that a short game needs only two tokens', () => {
+    const { home } = BOARDS[6];
+    const start = createGame([...BOARDS[6].colors], SIX_PLAYER_RULES, 6);
+    const six = new Network(unpackWeights('six'), 6);
+    expect(six.chances(start).reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    const tokens = { ...start.tokens, red: [home, home - 2], pink: [30, 25] };
+    const [red, , pink] = six.chances({ ...start, tokens });
+    expect(red).toBeGreaterThan(0.8);
+    expect(pink).toBeLessThan(0.1);
+  });
+
   it('gives partners the same chance, and counts a finished one', () => {
     const home = {
       red: [HOME, HOME, HOME, HOME],
@@ -51,7 +62,7 @@ describe('network', () => {
     };
     const start = createGame(['red', 'green', 'yellow', 'blue'], { teams: true });
     const game = { ...start, tokens: { ...start.tokens, ...home } };
-    const partners = new Network(unpackWeights(true));
+    const partners = new Network(unpackWeights('team'));
     const [red, green, yellow, blue] = partners.chances({ ...game, ranking: ['red'] });
     expect(red).toBe(yellow);
     expect(green).toBe(blue);

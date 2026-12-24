@@ -6,7 +6,7 @@ const OPTIONS = [
   { value: 'long', label: 'Long game' },
 ] as const;
 
-/** How many tokens it takes to win with six players, where a full game takes over an hour. */
+/** How many tokens everyone has with six players, where a full game takes about two hours. */
 export function LengthField({
   rules,
   onChange,
@@ -26,8 +26,8 @@ export function LengthField({
       />
       <p className="mt-1.5 text-sm text-muted">
         {long
-          ? 'The first player with all four tokens home wins. This often takes over an hour.'
-          : 'The first player with two tokens home wins.'}
+          ? 'Everyone has four tokens, and the first to bring them all home wins. This takes about two hours.'
+          : 'Everyone has two tokens, and the first to bring both home wins. This takes about 20 minutes.'}
       </p>
     </div>
   );

@@ -243,6 +243,9 @@ export const useGame = create<GameStore>((set, get) => ({
       tokens: { ...fresh.tokens, ...saved.tokens },
       sinceSix: { ...fresh.sinceSix, ...saved.sinceSix },
       captures: { ...fresh.captures, ...saved.captures },
+      lost: { ...fresh.lost, ...saved.lost },
+      rolls: { ...fresh.rolls, ...saved.rolls },
+      sixes: { ...fresh.sixes, ...saved.sixes },
     };
     set({
       game,

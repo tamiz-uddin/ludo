@@ -5,6 +5,8 @@ import type {
   ClientEvents,
   ErrorCode,
   Gender,
+  Leaders,
+  Period,
   Reply,
   RequestInput,
   RequestName,
@@ -18,6 +20,7 @@ import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { PLAYER_STYLE } from './players.ts';
 import type { Genders, Seats } from './players.ts';
+import { playerId } from './profile.ts';
 import { DEFAULT_GENDERS, useGame } from './store.ts';
 
 type GameSocket = Socket<ServerEvents, ClientEvents>;
@@ -274,7 +277,7 @@ async function openRoom<K extends 'room:create' | 'room:join' | 'room:quick'>(
 ) {
   if (useOnline.getState().busy) return;
   useOnline.setState({ busy: true, notice: '', watchable: null });
-  const reply = await request(event, data);
+  const reply = await request(event, { ...data, player: playerId() });
   if (reply.ok) {
     enter(reply.data as Session);
     useOnline.setState({ busy: false });
@@ -307,6 +310,7 @@ const LIST_EVERY_MS = 4000;
 export function watchRooms(onRooms: (rooms: RoomList | null) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  lookers++;
   async function look() {
     // Nobody is reading the list in a hidden tab.
     if (!document.hidden) {
@@ -327,11 +331,32 @@ export function watchRooms(onRooms: (rooms: RoomList | null) => void): () => voi
     stopped = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', lookNow);
-    // Leave nothing connected behind, unless a seat or a match being watched depends on it.
-    if (isInRoom() || useOnline.getState().busy || hasRoomToRestore()) return;
-    socket?.disconnect();
-    socket = null;
+    doneLooking();
   };
+}
+
+/** Load the leaderboard once. Gives null if the server cannot be reached, and nothing once stopped. */
+export function loadLeaders(period: Period, onLeaders: (leaders: Leaders | null) => void): () => void {
+  let stopped = false;
+  lookers++;
+  void request('leaders:list', { period, player: playerId() }).then((reply) => {
+    if (!stopped) onLeaders(reply.ok ? reply.data : null);
+  });
+  return () => {
+    stopped = true;
+    doneLooking();
+  };
+}
+
+/** Lists on screen that need the connection. */
+let lookers = 0;
+
+/** Leave nothing connected behind, unless another list, a seat or a match being watched needs it. */
+function doneLooking() {
+  lookers--;
+  if (lookers > 0 || isInRoom() || useOnline.getState().busy || hasRoomToRestore()) return;
+  socket?.disconnect();
+  socket = null;
 }
 
 async function command<K extends RequestName>(event: K, data: RequestInput<K>) {

@@ -59,6 +59,17 @@ const rules = z.strictObject({
 
 const gender = z.enum(GENDERS);
 
+/** A secret each browser makes up for itself, so the leaderboard knows a player without an account. */
+export const PLAYER_ID_BYTES = 16;
+const player = z
+  .string()
+  .regex(new RegExp(`^[0-9a-f]{${PLAYER_ID_BYTES * 2}}$`))
+  .optional();
+
+/** The last seven days, or since the server began. */
+export const PERIODS = ['week', 'all'] as const;
+export type Period = (typeof PERIODS)[number];
+
 /** The board for four always plays the full game, and only that one has teams. */
 function fitsBoard(size: BoardSize, { teams, tokensToFinish }: Pick<Rules, 'teams' | 'tokensToFinish'>) {
   return size === 4 ? tokensToFinish === 4 : !teams && tokensToFinish >= 2;
@@ -67,12 +78,19 @@ function fitsBoard(size: BoardSize, { teams, tokensToFinish }: Pick<Rules, 'team
 export const requests = {
   /** With `listed`, strangers can find the room and join it. */
   'room:create': z
-    .strictObject({ name, gender, rules, board: board.default(4), listed: z.boolean().default(false) })
+    .strictObject({
+      name,
+      gender,
+      player,
+      rules,
+      board: board.default(4),
+      listed: z.boolean().default(false),
+    })
     .refine((room) => fitsBoard(room.board, room.rules)),
-  'room:join': z.strictObject({ code, name, gender }),
+  'room:join': z.strictObject({ code, name, gender, player }),
   /** Join strangers in a public room, opening one if none is waiting. */
   'room:quick': z
-    .strictObject({ name, gender, teams: z.boolean().default(false), board: board.default(4) })
+    .strictObject({ name, gender, player, teams: z.boolean().default(false), board: board.default(4) })
     .refine((match) => match.board === 4 || !match.teams),
   /** Public rooms with a seat free, and public matches to watch. */
   'room:list': z.strictObject({}),
@@ -81,7 +99,7 @@ export const requests = {
   /** Return to a seat after losing the connection. */
   'room:resume': z.strictObject({ token: z.string().length(43) }),
   'room:leave': z.strictObject({}),
-  /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. Not with six seats. */
+  /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. */
   'room:bot': z.strictObject({ color, level: z.enum(LEVELS).nullable() }),
   /**
    * Move to another seat in the lobby, swapping with whoever is there. Anyone can take a free or
@@ -103,6 +121,8 @@ export const requests = {
   'game:away': z.strictObject({}),
   /** Take over again from the bot that stepped in. */
   'game:back': z.strictObject({}),
+  /** The leaderboard. With `player`, it also says where they stand. */
+  'leaders:list': z.strictObject({ period: z.enum(PERIODS), player }),
 } as const;
 
 export type RequestName = keyof typeof requests;
@@ -191,6 +211,19 @@ export interface RoomList {
   live: LiveMatch[];
 }
 
+export interface Leader {
+  rank: number;
+  name: string;
+  matches: number;
+  wins: number;
+}
+
+export interface Leaders {
+  top: Leader[];
+  /** Whoever asked, or null if they have not finished a match. */
+  me: Leader | null;
+}
+
 export type Action =
   | { kind: 'roll'; value: number }
   | { kind: 'move'; token: number };
@@ -217,6 +250,7 @@ interface Responses {
   'room:list': RoomList;
   'room:watch': RoomView;
   'room:resume': Session;
+  'leaders:list': Leaders;
 }
 
 export type ResponseData<K extends RequestName> = K extends keyof Responses ? Responses[K] : null;

@@ -1,34 +1,45 @@
-import { BOARDS, COLORS, YARD, ringIndex } from '@ludo/engine';
-import type { GameState } from '@ludo/engine';
+import { BOARDS, YARD, ringIndex } from '@ludo/engine';
+import type { Board, BoardSize, GameState } from '@ludo/engine';
 import { captureRisk } from './evaluate.ts';
 import type { Scores } from './evaluate.ts';
 
 /**
  * A small neural network that estimates each player's chance of winning. It sees the board from
  * one player's side and gives that player a rating. Comparing the ratings gives the chances.
- * It only knows full games on the board for four.
+ * Each board has its own size of network and its own weights.
  */
-const BOARD = BOARDS[4];
-const { home: HOME } = BOARD;
-
-/** Places a token can be: the yard, 56 steps of the path, and home. */
-const PLACES = HOME - YARD + 1;
-/** For each player: which places hold a token, which hold more than one, and a few totals. */
-const SEAT_INPUTS = PLACES * 2 + 9;
-const TOTALS = PLACES * 2;
-const RULE_INPUTS = SEAT_INPUTS * 4;
-const RULES = 6;
-export const INPUTS = RULE_INPUTS + RULES;
 export const HIDDEN = 64;
 export const HIDDEN_2 = 32;
 
-const BIAS_1 = INPUTS * HIDDEN;
-const LAYER_2 = BIAS_1 + HIDDEN;
-const BIAS_2 = LAYER_2 + HIDDEN * HIDDEN_2;
-const LAYER_3 = BIAS_2 + HIDDEN_2;
-/** Where each group of weights starts, ending with the total. */
-export const SECTIONS = [0, BIAS_1, LAYER_2, BIAS_2, LAYER_3, LAYER_3 + HIDDEN_2] as const;
-export const WEIGHT_COUNT = SECTIONS[5];
+/** How many inputs a board needs, and where each group of weights starts. */
+export interface Shape {
+  readonly board: Board;
+  /** Places a token can be: the yard, every step of the path, and home. */
+  readonly places: number;
+  /** For each player: which places hold a token, which hold more than one, and a few totals. */
+  readonly seatInputs: number;
+  readonly rules: number;
+  readonly inputs: number;
+  /** Where each group of weights starts, ending with the total. */
+  readonly sections: readonly [number, number, number, number, number, number];
+}
+
+function shapeOf(size: BoardSize): Shape {
+  const board = BOARDS[size];
+  const places = board.home - YARD + 1;
+  const seatInputs = places * 2 + 9;
+  // Six players also have a short game, so that network is told how long this one is.
+  const rules = size === 6 ? 7 : 6;
+  const inputs = seatInputs * size + rules;
+  const bias1 = inputs * HIDDEN;
+  const layer2 = bias1 + HIDDEN;
+  const bias2 = layer2 + HIDDEN * HIDDEN_2;
+  const layer3 = bias2 + HIDDEN_2;
+  const sections = [0, bias1, layer2, bias2, layer3, layer3 + HIDDEN_2] as const;
+  return { board, places, seatInputs, rules, inputs, sections };
+}
+
+export const SHAPES: Readonly<Record<BoardSize, Shape>> = { 4: shapeOf(4), 6: shapeOf(6) };
 
 /** What finishing one place lower is worth, compared with the place above. */
 const LOWER_PLACE = 0.1;
@@ -37,30 +48,41 @@ const MAX_ACTIVE = 80;
 
 export class Network {
   readonly weights: Float32Array;
+  readonly #shape: Shape;
 
   // The inputs that are not zero, for each colour as it would be in the viewer's own seat.
-  readonly #index = COLORS.map(() => new Int32Array(MAX_ACTIVE));
-  readonly #value = COLORS.map(() => new Float32Array(MAX_ACTIVE));
-  readonly #count = [0, 0, 0, 0];
-  readonly #rules = new Float32Array(RULES);
-  readonly #hidden = COLORS.map(() => new Float32Array(HIDDEN));
-  readonly #hidden2 = COLORS.map(() => new Float32Array(HIDDEN_2));
+  readonly #index: readonly Int32Array[];
+  readonly #value: readonly Float32Array[];
+  readonly #count: number[];
+  readonly #rules: Float32Array;
+  readonly #hidden: readonly Float32Array[];
+  readonly #hidden2: readonly Float32Array[];
   readonly #back = new Float32Array(HIDDEN);
 
-  constructor(weights: Float32Array) {
-    if (weights.length !== WEIGHT_COUNT) throw new Error('These weights do not fit the network');
+  constructor(weights: Float32Array, size: BoardSize = 4) {
+    const shape = SHAPES[size];
+    if (weights.length !== shape.sections[5]) throw new Error('These weights do not fit the network');
     this.weights = weights;
+    this.#shape = shape;
+    const { colors } = shape.board;
+    this.#index = colors.map(() => new Int32Array(MAX_ACTIVE));
+    this.#value = colors.map(() => new Float32Array(MAX_ACTIVE));
+    this.#count = colors.map(() => 0);
+    this.#rules = new Float32Array(shape.rules);
+    this.#hidden = colors.map(() => new Float32Array(HIDDEN));
+    this.#hidden2 = colors.map(() => new Float32Array(HIDDEN_2));
   }
 
-  /** Each player's score, in COLORS order. With two players it is their chance of winning. */
+  /** Each player's score, in the order of the board's colours. With two players it is their chance of winning. */
   scores(state: GameState): Scores {
     const { ranking, phase, rules } = state;
+    const { colors } = this.#shape.board;
     if (rules.teams) {
-      return phase === 'over' ? COLORS.map((c) => (ranking.indexOf(c) < 2 ? 1 : 0)) : this.chances(state);
+      return phase === 'over' ? colors.map((c) => (ranking.indexOf(c) < 2 ? 1 : 0)) : this.chances(state);
     }
     const scores =
-      phase === 'over' ? [0, 0, 0, 0] : this.chances(state).map((p) => p * LOWER_PLACE ** ranking.length);
-    ranking.forEach((color, place) => (scores[COLORS.indexOf(color)] = LOWER_PLACE ** place));
+      phase === 'over' ? colors.map(() => 0) : this.chances(state).map((p) => p * LOWER_PLACE ** ranking.length);
+    ranking.forEach((color, place) => (scores[colors.indexOf(color)] = LOWER_PLACE ** place));
     return scores;
   }
 
@@ -70,7 +92,7 @@ export class Network {
    */
   chances(state: GameState): Scores {
     this.#read(state);
-    const ratings = [0, 1, 2, 3].map((me) => (this.#count[me]! > 0 ? this.#rate(me) : -Infinity));
+    const ratings = this.#count.map((active, me) => (active > 0 ? this.#rate(me) : -Infinity));
     if (state.rules.teams) {
       const chance = 1 / (1 + Math.exp(ratings[1]! + ratings[3]! - ratings[0]! - ratings[2]!));
       return [chance, 1 - chance, chance, 1 - chance];
@@ -84,14 +106,16 @@ export class Network {
   /** Nudge the weights so that the chances for a position move towards a target. */
   learn(state: GameState, target: Scores, rate: number) {
     const chances = this.chances(state);
-    for (let me = 0; me < 4; me++) {
+    for (let me = 0; me < chances.length; me++) {
       if (this.#count[me]! > 0) this.#correct(me, rate * (target[me]! - chances[me]!));
     }
   }
 
   #read(state: GameState) {
-    for (let c = 0; c < 4; c++) {
-      const color = COLORS[c]!;
+    const { board, places } = this.#shape;
+    const { colors, home: HOME } = board;
+    for (let c = 0; c < colors.length; c++) {
+      const color = colors[c]!;
       this.#count[c] = 0;
       if (!state.players.includes(color)) continue;
       if (!state.rules.teams && state.ranking.includes(color)) continue;
@@ -114,16 +138,16 @@ export class Network {
           index[n] = at - YARD;
           value[n++] = 1;
           if (after > 0) {
-            index[n] = PLACES + at - YARD;
+            index[n] = places + at - YARD;
             value[n++] = after;
           }
         }
         if (at === YARD) yard++;
         else progress += at;
         if (at === HOME) home++;
-        if (at < 0 || at > BOARD.lastRing) continue;
-        const square = ringIndex(BOARD, color, at)!;
-        if (BOARD.safe.has(square)) safe++;
+        if (at < 0 || at > board.lastRing) continue;
+        const square = ringIndex(board, color, at)!;
+        if (board.safe.has(square)) safe++;
         else {
           const chance = captureRisk(state, color, square);
           risk += chance;
@@ -143,7 +167,7 @@ export class Network {
       ];
       for (let i = 0; i < totals.length; i++) {
         if (totals[i] === 0) continue;
-        index[n] = TOTALS + i;
+        index[n] = places * 2 + i;
         value[n++] = totals[i]!;
       }
       this.#count[c] = n;
@@ -155,6 +179,7 @@ export class Network {
     this.#rules[3] = rules.bonusOnHome ? 1 : 0;
     this.#rules[4] = state.consecutiveSixes / 2;
     this.#rules[5] = rules.livelyDice ? 1 : 0;
+    if (this.#rules.length > 6) this.#rules[6] = rules.tokensToFinish === 4 ? 1 : 0;
   }
 
   /** Rate the position for one player, seeing the others by how far round they sit. */
@@ -162,9 +187,12 @@ export class Network {
     const w = this.weights;
     const hidden = this.#hidden[me]!;
     const hidden2 = this.#hidden2[me]!;
-    for (let h = 0; h < HIDDEN; h++) hidden[h] = w[BIAS_1 + h]!;
-    for (let c = 0; c < 4; c++) {
-      const seat = ((c - me + 4) % 4) * SEAT_INPUTS;
+    const { seatInputs, rules, sections } = this.#shape;
+    const [, bias1, layer2, bias2, layer3] = sections;
+    const seats = this.#count.length;
+    for (let h = 0; h < HIDDEN; h++) hidden[h] = w[bias1 + h]!;
+    for (let c = 0; c < seats; c++) {
+      const seat = ((c - me + seats) % seats) * seatInputs;
       const index = this.#index[c]!;
       const value = this.#value[c]!;
       for (let i = 0, n = this.#count[c]!; i < n; i++) {
@@ -173,23 +201,23 @@ export class Network {
         for (let h = 0; h < HIDDEN; h++) hidden[h]! += w[row + h]! * v;
       }
     }
-    for (let i = 0; i < RULES; i++) {
+    for (let i = 0; i < rules; i++) {
       const v = this.#rules[i]!;
       if (v === 0) continue;
-      const row = (RULE_INPUTS + i) * HIDDEN;
+      const row = (seats * seatInputs + i) * HIDDEN;
       for (let h = 0; h < HIDDEN; h++) hidden[h]! += w[row + h]! * v;
     }
 
     let rating = 0;
     for (let j = 0; j < HIDDEN_2; j++) {
-      const row = LAYER_2 + j * HIDDEN;
-      let sum = w[BIAS_2 + j]!;
+      const row = layer2 + j * HIDDEN;
+      let sum = w[bias2 + j]!;
       for (let h = 0; h < HIDDEN; h++) {
         const x = hidden[h]!;
         if (x > 0) sum += w[row + h]! * x;
       }
       hidden2[j] = sum;
-      if (sum > 0) rating += w[LAYER_3 + j]! * sum;
+      if (sum > 0) rating += w[layer3 + j]! * sum;
     }
     return rating;
   }
@@ -200,13 +228,16 @@ export class Network {
     const hidden = this.#hidden[me]!;
     const hidden2 = this.#hidden2[me]!;
     const back = this.#back.fill(0);
+    const { seatInputs, rules, sections } = this.#shape;
+    const [, bias1, layer2, bias2, layer3] = sections;
+    const seats = this.#count.length;
     for (let j = 0; j < HIDDEN_2; j++) {
       const x = hidden2[j]!;
       if (x <= 0) continue;
-      const change = step * w[LAYER_3 + j]!;
-      w[LAYER_3 + j]! += step * x;
-      w[BIAS_2 + j]! += change;
-      const row = LAYER_2 + j * HIDDEN;
+      const change = step * w[layer3 + j]!;
+      w[layer3 + j]! += step * x;
+      w[bias2 + j]! += change;
+      const row = layer2 + j * HIDDEN;
       for (let h = 0; h < HIDDEN; h++) {
         const y = hidden[h]!;
         if (y <= 0) continue;
@@ -214,9 +245,9 @@ export class Network {
         w[row + h]! += change * y;
       }
     }
-    for (let h = 0; h < HIDDEN; h++) w[BIAS_1 + h]! += back[h]!;
-    for (let c = 0; c < 4; c++) {
-      const seat = ((c - me + 4) % 4) * SEAT_INPUTS;
+    for (let h = 0; h < HIDDEN; h++) w[bias1 + h]! += back[h]!;
+    for (let c = 0; c < seats; c++) {
+      const seat = ((c - me + seats) % seats) * seatInputs;
       const index = this.#index[c]!;
       const value = this.#value[c]!;
       for (let i = 0, n = this.#count[c]!; i < n; i++) {
@@ -225,10 +256,10 @@ export class Network {
         for (let h = 0; h < HIDDEN; h++) w[row + h]! += back[h]! * v;
       }
     }
-    for (let i = 0; i < RULES; i++) {
+    for (let i = 0; i < rules; i++) {
       const v = this.#rules[i]!;
       if (v === 0) continue;
-      const row = (RULE_INPUTS + i) * HIDDEN;
+      const row = (seats * seatInputs + i) * HIDDEN;
       for (let h = 0; h < HIDDEN; h++) w[row + h]! += back[h]! * v;
     }
   }

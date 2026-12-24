@@ -1,5 +1,5 @@
-import { applyMove, applyRoll, createGame, rollFrom } from '@ludo/engine';
-import type { Color, GameState, Rules } from '@ludo/engine';
+import { BOARDS, SIX_PLAYER_RULES, applyMove, applyRoll, createGame, rollFrom } from '@ludo/engine';
+import type { BoardSize, Color, GameState, Rules } from '@ludo/engine';
 
 export type Bot = (state: GameState) => number;
 
@@ -28,9 +28,10 @@ export function playGame(
   bots: Partial<Record<Color, Bot>>,
   seed: number,
   rules: Partial<Rules> = {},
+  board: BoardSize = 4,
 ): Color {
   const random = seededRandom(seed);
-  let state = createGame(Object.keys(bots) as Color[], rules);
+  let state = createGame(Object.keys(bots) as Color[], rules, board);
   while (!isDecided(state)) {
     state =
       state.phase === 'roll'
@@ -42,24 +43,26 @@ export function playGame(
 
 /**
  * Win rate of bot A over bot B. Each seed is played twice with seats swapped, so
- * neither gains from going first. With four players each bot takes two seats.
+ * neither gains from going first. With more players the bots take every other seat.
+ * Six play the short game on their own board, unless the rules say otherwise.
  */
 export function winRate(
   a: Bot,
   b: Bot,
   seeds: { from: number; count: number },
-  players: 2 | 4 = 2,
+  players: 2 | 4 | 6 = 2,
   rules: Partial<Rules> = {},
 ): number {
   let wins = 0;
   for (let seed = seeds.from; seed < seeds.from + seeds.count; seed++) {
     for (const [first, second] of [[a, b], [b, a]] as const) {
-      const bots =
-        players === 2
-          ? { red: first, yellow: second }
-          : { red: first, green: second, yellow: first, blue: second };
-      const winner = playGame(bots, seed, rules);
-      if (bots[winner as keyof typeof bots] === a) wins++;
+      const board = players === 6 ? 6 : 4;
+      const seats: readonly Color[] = players === 2 ? ['red', 'yellow'] : BOARDS[board].colors;
+      const bots: Partial<Record<Color, Bot>> = Object.fromEntries(
+        seats.map((color, i) => [color, i % 2 === 0 ? first : second]),
+      );
+      const all = players === 6 ? { ...SIX_PLAYER_RULES, ...rules } : rules;
+      if (bots[playGame(bots, seed, all, board)] === a) wins++;
     }
   }
   return wins / (seeds.count * 2);

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { InstallApp } from './InstallApp.tsx';
+import { Leaderboard } from './Leaderboard.tsx';
 import { OnlineForm } from './OnlineForm.tsx';
 import { SetupForm } from './SetupForm.tsx';
 import { Wordmark } from './Wordmark.tsx';
@@ -62,6 +63,7 @@ export function Home({ invite }: { invite: string }) {
           {online ? <OnlineForm invite={invite} /> : <SetupForm />}
         </div>
       </div>
+      <Leaderboard />
       <InstallApp />
       <p className="mt-3.5 text-center text-sm">
         <Link href="/credits" className="inline-block py-2.5 text-muted underline underline-offset-4 hover:text-cream">

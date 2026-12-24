@@ -13,6 +13,7 @@ import { Server } from 'socket.io';
 import type { Socket } from 'socket.io';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
+import { Leaderboard } from './leaderboard.ts';
 import { Bucket, KeyedBuckets } from './limits.ts';
 import { Registry } from './registry.ts';
 import type { Entry } from './registry.ts';
@@ -72,6 +73,8 @@ export function attachGameServer(http: HttpServer, config: Config) {
   /** The socket currently holding each seat, by token. */
   const active = new Map<string, GameSocket>();
 
+  const leaderboard = new Leaderboard(config.dataFile);
+
   const registry = new Registry(config, {
     onSeat: (token, color) => active.get(token)?.emit('session:seat', color),
     onState: (code, view) => io.to([code, viewersOf(code)]).emit('room:state', view),
@@ -79,6 +82,14 @@ export function attachGameServer(http: HttpServer, config: Config) {
     onViewersDone: (code) => {
       io.to(viewersOf(code)).emit('watch:ended');
       io.socketsLeave(viewersOf(code));
+    },
+    onWon: (outcomes) => {
+      try {
+        leaderboard.record(outcomes);
+      } catch (error) {
+        // A full disk, for example, should not stop the game.
+        console.error('Could not save a result to the leaderboard', error);
+      }
     },
   });
 
@@ -158,20 +169,20 @@ export function attachGameServer(http: HttpServer, config: Config) {
       socket.on(event, listener as never);
     }
 
-    handle('room:create', ({ name, gender, rules, board, listed }) => {
+    handle('room:create', ({ name, gender, player, rules, board, listed }) => {
       limitEntry();
       exit();
-      return enter(registry.create({ name, gender }, rules, { board, listed }));
+      return enter(registry.create({ name, gender, player }, rules, { board, listed }));
     });
-    handle('room:join', ({ code, name, gender }) => {
+    handle('room:join', ({ code, name, gender, player }) => {
       limitEntry();
       exit();
-      return enter(registry.join(code, { name, gender }));
+      return enter(registry.join(code, { name, gender, player }));
     });
-    handle('room:quick', ({ name, gender, teams, board }) => {
+    handle('room:quick', ({ name, gender, player, teams, board }) => {
       limitEntry();
       exit();
-      return enter(registry.quick({ name, gender }, teams, board));
+      return enter(registry.quick({ name, gender, player }, teams, board));
     });
     handle('room:list', () => registry.publicRooms());
     handle('room:watch', ({ code }) => {
@@ -245,6 +256,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
       room.back(color);
       return null;
     });
+    handle('leaders:list', ({ period, player }) => leaderboard.list(period, player));
 
     socket.on('disconnect', () => {
       const left = (connections.get(ip) ?? 1) - 1;
@@ -266,6 +278,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
       clearInterval(pruning);
       await io.close();
       registry.closeAll();
+      leaderboard.close();
     },
   };
 }

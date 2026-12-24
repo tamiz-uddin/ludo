@@ -5,6 +5,7 @@ import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
 import type { GameUpdate, Gender, RoomList, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
+import type { Outcome } from './leaderboard.ts';
 import { Room } from './room.ts';
 import type { RoomOptions } from './room.ts';
 
@@ -18,6 +19,8 @@ const LIST_MS = 1000;
 export interface Person {
   readonly name: string;
   readonly gender: Gender;
+  /** See `Outcome`. Without it their matches do not count. */
+  readonly player?: string | undefined;
 }
 
 export interface Entry {
@@ -33,6 +36,7 @@ export interface RegistryHooks {
   onViewersDone: (code: string) => void;
   /** The person with this token now has another seat. */
   onSeat: (token: string, color: Color) => void;
+  onWon: (outcomes: Outcome[]) => void;
 }
 
 /**
@@ -74,6 +78,7 @@ export class Registry {
       onSwapped: (a, b) => this.swap(room, a, b),
       onRemoved: (color) => this.forget(room, color),
       onViewersDone: () => this.hooks.onViewersDone(code),
+      onWon: this.hooks.onWon,
       onClosed: () => {
         this.rooms.delete(code);
         this.forget(room);
@@ -130,7 +135,7 @@ export class Registry {
   }
 
   private seat(room: Room, person: Person): Entry {
-    const color = room.join(person.name, person.gender);
+    const color = room.join(person.name, person.gender, person.player);
     const entry = { token: randomBytes(32).toString('base64url'), room, color };
     this.entries.set(entry.token, entry);
     return entry;

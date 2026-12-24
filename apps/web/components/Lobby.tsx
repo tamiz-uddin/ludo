@@ -53,7 +53,7 @@ export function Lobby() {
             <li className="surface flex min-h-14 items-center gap-3 rounded-xl px-3 py-2">
               <Badge color={color} />
               <span className="sr-only">{label}:</span>
-              {isHost && !forSix && (!seat || isBot) ? (
+              {isHost && (!seat || isBot) ? (
                 <select
                   aria-label={`${label} seat`}
                   value={seat?.bot ?? 'open'}
@@ -104,8 +104,8 @@ export function Lobby() {
       </SeatList>
       {forSix && (
         <p className="mt-3 text-sm text-muted">
-          Two to six people can play. The first with {tokensToFinish === 4 ? 'all four' : 'two'} tokens
-          home wins.
+          Two to six can play. Everyone has {tokensToFinish === 4 ? 'four' : 'two'} tokens, and the
+          first to bring them all home wins.
         </p>
       )}
       {teams && (

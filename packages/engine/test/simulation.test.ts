@@ -24,7 +24,7 @@ function problem(state: GameState): string | null {
   const owner = new Map<number, Color>();
   const board = boardOf(state);
   for (const color of state.players) {
-    if (state.tokens[color].length !== 4) return `${color} does not have 4 tokens`;
+    if (state.tokens[color].length !== state.rules.tokensToFinish) return `${color} has the wrong number of tokens`;
     for (const progress of state.tokens[color]) {
       if (!Number.isInteger(progress) || progress < YARD || progress > board.home) {
         return `${color} has a token at ${progress}`;
@@ -91,7 +91,7 @@ describe('random full games', () => {
       const blocks = seed % 2 === 0;
       const quick = simulate(players, { ...SIX_PLAYER_RULES, blocks }, seed, 6);
       expect(quick.ranking).toHaveLength(1);
-      expect(quick.tokens[quick.ranking[0]!].filter((p) => p === BOARDS[6].home)).toHaveLength(2);
+      expect(quick.tokens[quick.ranking[0]!]).toEqual([BOARDS[6].home, BOARDS[6].home]);
       const places = simulate(players, { tokensToFinish: 2, blocks }, seed, 6);
       expect([...places.ranking].sort()).toEqual([...players].sort());
     }

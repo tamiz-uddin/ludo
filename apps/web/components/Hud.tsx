@@ -9,8 +9,10 @@ import { LEVEL_LABEL, PLAYER_STYLE, TEAMS } from '../lib/players.ts';
 import { starFor } from '../lib/stars.ts';
 import { selectLow, useSettings } from '../lib/settings.ts';
 import { botFor, selectCanAct, useGame } from '../lib/store.ts';
+import { TROPHY } from '../lib/trophy.ts';
 import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
+import { Statistics } from './Statistics.tsx';
 import { useAutoPlay } from './useAutoPlay.ts';
 import { useSecondsLeft } from './useSecondsLeft.ts';
 
@@ -130,16 +132,13 @@ function Trophy() {
         </linearGradient>
       </defs>
       <path
-        d="M13 11H6.5c0 8 3.5 12 9.5 12.5M35 11h6.500c0 8-3.5 12-9.5 12.5"
+        d={TROPHY.handles}
         fill="none"
         stroke="url(#trophy)"
         strokeWidth="3"
         strokeLinecap="round"
       />
-      <path
-        d="M12 6h24v11c0 8-5 13-12 13S12 25 12 17zM21.500 29h5v6h-5zM15 35h18a2 2 0 0 1 2 2v5H13v-5a2 2 0 0 1 2-2z"
-        fill="url(#trophy)"
-      />
+      <path d={TROPHY.cup} fill="url(#trophy)" />
     </svg>
   );
 }
@@ -162,10 +161,6 @@ function Results() {
   const watching = useOnline((s) => s.watching);
   const mySeat = useOnline((s) => s.room?.seats.find((p) => p.color === s.me));
   const board = useOnline((s) => s.room?.board ?? 4);
-  /** With six seats no bot plays another game, so someone else has to be there. */
-  const alone = useOnline(
-    (s) => s.room?.board === 6 && s.room.seats.filter((p) => p.bot === null).length < 2,
-  );
   const busy = useOnline((s) => s.busy);
   const primary = 'key flex-1 py-3';
   const secondary = 'key-quiet flex-1 py-3';
@@ -223,13 +218,13 @@ function Results() {
               </li>
             ))}
           </ol>
+          <Statistics className="mt-2 w-full py-2 text-sm text-muted underline underline-offset-4 hover:text-cream">
+            Match statistics
+          </Statistics>
           {isOnline && !isPublic && !isHost && (
-            <p className="mt-5 text-muted">Waiting for the host to play again.</p>
+            <p className="mt-2 text-muted">Waiting for the host to play again.</p>
           )}
-          {isOnline && isHost && alone && !isPublic && (
-            <p className="mt-5 text-muted">Everyone else has left. Go back to wait for others.</p>
-          )}
-          <div className="mt-6 flex gap-3 short:mt-4">
+          <div className="mt-3 flex gap-3 short:mt-1">
             {isOnline && isPublic && !watching && (
               <button
                 type="button"
@@ -250,7 +245,6 @@ function Results() {
                 <button
                   type="button"
                   autoFocus
-                  disabled={isOnline && alone}
                   onClick={isOnline ? online.start : local.rematch}
                   className={primary}
                 >
@@ -486,6 +480,9 @@ function Controls() {
   );
 }
 
+const HEADER_BUTTON =
+  'surface mt-2 grid min-h-11 min-w-11 place-items-center rounded-xl text-sm font-semibold transition-transform active:scale-95 sm:w-full sm:px-4';
+
 /** Everything around the board. The scene is passed in as children. */
 export function Hud({ children }: { children: ReactNode }) {
   const game = useGame((s) => s.game)!;
@@ -504,6 +501,7 @@ export function Hud({ children }: { children: ReactNode }) {
       </header>
       <div className="col-start-2 row-start-1 p-3 wide:col-start-3 wide:justify-self-end">
         <Menu />
+        <Statistics className={HEADER_BUTTON} />
         <Viewers />
       </div>
       <Controls />

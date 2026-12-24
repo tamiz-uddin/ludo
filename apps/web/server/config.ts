@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 type Env = Record<string, string | undefined>;
 
 export interface Config {
@@ -31,6 +33,8 @@ export interface Config {
   maxConnectionsPerIp: number;
   /** Rooms created or joined per IP address each minute. */
   entriesPerMinute: number;
+  /** Where the leaderboard is kept, or ':memory:' to forget it on restart. */
+  dataFile: string;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -49,7 +53,11 @@ export const DEFAULT_CONFIG: Config = {
   maxRooms: 2000,
   maxConnectionsPerIp: 30,
   entriesPerMinute: 20,
+  // So that tests write nothing. `readConfig` names the real file.
+  dataFile: ':memory:',
 };
+
+const DATA_FILE = join(import.meta.dirname, '../data/ludo.db');
 
 function number(env: Env, key: string, fallback: number): number {
   const text = env[key];
@@ -80,5 +88,7 @@ export function readConfig(env: Env): Config {
     offlineTurnMs: number(env, 'OFFLINE_TURN_MS', DEFAULT_CONFIG.offlineTurnMs),
     quickStartMs: number(env, 'QUICK_START_MS', DEFAULT_CONFIG.quickStartMs),
     pace: number(env, 'PACE', DEFAULT_CONFIG.pace),
+    entriesPerMinute: number(env, 'ENTRIES_PER_MINUTE', DEFAULT_CONFIG.entriesPerMinute),
+    dataFile: env.DATA_FILE || DATA_FILE,
   };
 }

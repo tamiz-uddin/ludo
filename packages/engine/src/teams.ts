@@ -12,13 +12,10 @@ export function sideOf(state: Pick<GameState, 'rules'>, color: Color): readonly 
   return state.rules.teams ? [color, partnerOf(color)] : [color];
 }
 
-/** Whether a colour has brought home as many tokens as this game asks for. */
-export function hasFinished(
-  state: Pick<GameState, 'board' | 'rules' | 'tokens'>,
-  color: Color,
-): boolean {
+/** Whether a colour in play has brought all its tokens home. */
+export function hasFinished(state: Pick<GameState, 'board' | 'tokens'>, color: Color): boolean {
   const { home } = boardOf(state);
-  return state.tokens[color].filter((p) => p === home).length >= state.rules.tokensToFinish;
+  return state.tokens[color].every((p) => p === home);
 }
 
 /** Whose tokens the current player moves: their own, or their partner's once they have finished. */

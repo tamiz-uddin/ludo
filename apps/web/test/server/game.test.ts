@@ -400,8 +400,10 @@ it('plays a whole game over sockets, with a dropped connection part way', async 
 
   const a = open();
   let b = open();
-  const first = await create(a);
-  const second = await must(b, 'room:join', { code: first.room.code, name: 'B', gender: 'woman' });
+  const [idA, idB] = ['a'.repeat(32), 'b'.repeat(32)];
+  const first = await must(a, 'room:create', { name: 'A', gender: 'man', player: idA, rules: DEFAULT_RULES });
+  expect(JSON.stringify(first.room)).not.toContain(idA);
+  const second = await must(b, 'room:join', { code: first.room.code, name: 'B', gender: 'woman', player: idB });
   const playerA = autoplay(a, first);
   const playerB = autoplay(b, second);
   await must(a, 'room:start', {});
@@ -423,6 +425,10 @@ it('plays a whole game over sockets, with a dropped connection part way', async 
     .toBe('over');
   expect(playerA.seen.map((u) => u.seq)).toEqual(playerA.seen.map((_, i) => i + 2));
   expect(again.seen.length).toBeGreaterThan(0);
+
+  const { top, me } = await must(a, 'leaders:list', { period: 'week', player: idB });
+  expect(top.map((leader) => leader.name).sort()).toEqual(['A', 'B']);
+  expect(me).toMatchObject({ name: 'B', matches: 1, wins: 0 }); // They left.
 }, 90_000);
 
 describe('config', () => {
@@ -431,6 +437,9 @@ describe('config', () => {
     const { origins } = readConfig({ WEB_ORIGINS: 'https://a.test/, https://b.test' });
     expect([...origins!]).toEqual(['https://a.test', 'https://b.test']);
     expect(() => readConfig({ WEB_ORIGINS: 'not a url' })).toThrow();
+    expect(readConfig({}).entriesPerMinute).toBe(20);
+    expect(readConfig({}).dataFile).toMatch(/data.ludo\.db$/);
+    expect(readConfig({ DATA_FILE: '/x/y.db' }).dataFile).toBe('/x/y.db');
     expect(readConfig({}).trustProxy).toBe(false);
     expect(readConfig({ TRUST_PROXY: '1' }).trustProxy).toBe(true);
     expect(() => readConfig({ TRUST_PROXY: 'yes' })).toThrow();

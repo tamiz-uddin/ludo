@@ -50,17 +50,15 @@ export function captureRisk(state: GameState, color: Color, square: number): num
 function strength(state: GameState, color: Color, w: Weights): number {
   const board = boardOf(state);
   let total = state.phase !== 'over' && state.current === color ? w.tempo : 0;
-  for (const progress of state.tokens[color]) {
-    if (progress === YARD) total -= w.yard;
-    else if (progress === board.home) total += board.home + w.home;
-    else if (progress > board.lastRing) total += progress + w.column;
-    else {
-      const square = ringIndex(board, color, progress)!;
-      total += progress;
-      if (board.safe.has(square)) total += w.safe;
-      else total -= w.danger * captureRisk(state, color, square) * (progress + w.yard);
-    }
-  }
+  const worth = (progress: number) => {
+    if (progress === YARD) return -w.yard;
+    if (progress === board.home) return board.home + w.home;
+    if (progress > board.lastRing) return progress + w.column;
+    const square = ringIndex(board, color, progress)!;
+    if (board.safe.has(square)) return progress + w.safe;
+    return progress - w.danger * captureRisk(state, color, square) * (progress + w.yard);
+  };
+  for (const progress of state.tokens[color]) total += worth(progress);
   const place = state.ranking.indexOf(color);
   if (state.rules.teams) {
     // Only the pair's win counts, not who finishes first.

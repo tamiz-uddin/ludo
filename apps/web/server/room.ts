@@ -6,6 +6,7 @@ import { GENDERS, animationMs, randomName } from '@ludo/protocol';
 import type { Action, GameUpdate, Gender, LiveMatch, OpenRoom, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
+import type { Outcome } from './leaderboard.ts';
 
 /** Seats fill in this order, so two players sit opposite each other. */
 const SEAT_ORDER: Readonly<Record<BoardSize, readonly Color[]>> = {
@@ -35,6 +36,8 @@ interface Seat {
   color: Color;
   readonly name: string;
   readonly gender: Gender;
+  /** The id their results are saved under, if they have one. */
+  readonly player: string | undefined;
   bot: Level | null;
   connected: boolean;
   away: boolean;
@@ -53,6 +56,8 @@ export interface RoomHooks {
   onSwapped: (a: Color, b: Color) => void;
   /** Someone lost their seat without asking to leave. */
   onRemoved: (color: Color) => void;
+  /** Someone won. Says how everyone who began the match did, apart from bots. */
+  onWon: (outcomes: Outcome[]) => void;
   /** The match being watched is gone, so viewers should be sent away. */
   onViewersDone: () => void;
   /** The room is finished with and should be forgotten. */
@@ -93,6 +98,8 @@ export class Room {
   private game: GameState | null = null;
   private seq = 0;
   private deal = 0;
+  /** The people who began this match, until it is won. Leaving does not take them off. */
+  private contestants: Seat[] = [];
   /** When the current player runs out of time. */
   private deadline = 0;
   private turnTimer: NodeJS.Timeout | undefined;
@@ -220,7 +227,7 @@ export class Room {
   }
 
   /** Seat a person, who starts out connected. */
-  join(name: string, gender: Gender = 'man'): Color {
+  join(name: string, gender: Gender = 'man', player?: string): Color {
     if (this.game) throw new RequestError('STARTED');
     const color = SEAT_ORDER[this.board].find((c) => !this.seats.has(c));
     if (!color) throw new RequestError('FULL');
@@ -229,6 +236,7 @@ export class Room {
       color,
       name,
       gender,
+      player,
       bot: null,
       connected: true,
       away: false,
@@ -243,8 +251,7 @@ export class Room {
   setBot(by: Color, color: Color, level: Level | null) {
     this.requireHost(by);
     if (this.game) throw new RequestError('STARTED');
-    // Six seats are only for people.
-    if (this.board === 6 || !this.colors.includes(color)) throw new RequestError('NOT_ALLOWED');
+    if (!this.colors.includes(color)) throw new RequestError('NOT_ALLOWED');
     const seat = this.seats.get(color);
     if (seat && seat.bot === null) throw new RequestError('NOT_ALLOWED');
     if (level === null) this.seats.delete(color);
@@ -259,6 +266,7 @@ export class Room {
       color,
       name: seat?.name ?? randomName([...this.seats.values()].map((s) => s.name)),
       gender: seat?.gender ?? GENDERS[Math.floor(Math.random() * GENDERS.length)]!,
+      player: undefined,
       bot: level,
       connected: true,
       away: false,
@@ -290,16 +298,8 @@ export class Room {
   start(by: Color) {
     this.requireHost(by);
     if (this.game && this.game.phase !== 'over') throw new RequestError('STARTED');
-    if (this.board === 6 && this.people().length < 2) throw new RequestError('NEED_PLAYERS');
     if (this.seats.size < 2) throw new RequestError('NEED_PLAYERS');
-    this.clearLeavers();
     this.begin();
-  }
-
-  /** With six seats, a bot only finishes the game for someone who left. */
-  private clearLeavers() {
-    if (this.board !== 6) return;
-    for (const seat of [...this.seats.values()]) if (seat.bot !== null) this.seats.delete(seat.color);
   }
 
   /** Stop the game for everyone, or carry on. */
@@ -337,6 +337,7 @@ export class Room {
       seat.handedOver = false;
       seat.missed = 0;
     }
+    this.contestants = this.people();
     this.game = createGame([...this.seats.keys()], this.rules, this.board);
     this.deal = Math.floor(Math.random() * 100_000);
     this.seq++;
@@ -351,7 +352,6 @@ export class Room {
     this.game = null;
     this.seq++;
     this.sendViewersAway();
-    this.clearLeavers();
     for (const seat of this.people()) {
       seat.away = false;
       if (!seat.connected) this.freeSeatLater(seat);
@@ -511,6 +511,7 @@ export class Room {
       action.kind === 'roll' ? applyRoll(game, action.value) : applyMove(game, action.token);
     this.game = result.state;
     this.seq++;
+    this.reportWin();
     const animation = animationMs(result.events) * this.config.pace;
     this.deadline = Date.now() + animation + this.config.turnMs;
     this.schedule(animation);
@@ -520,6 +521,23 @@ export class Room {
       game: this.game,
       turnMs: this.turnMs(),
     });
+  }
+
+  /**
+   * Report the result as soon as there is a winner, because people often leave before the other
+   * places are decided. A win only counts for someone who was still playing for themselves.
+   */
+  private reportWin() {
+    const { ranking, phase, rules } = this.game!;
+    const winners = rules.teams ? (phase === 'over' ? ranking.slice(0, 2) : []) : ranking.slice(0, 1);
+    if (winners.length === 0 || this.contestants.length === 0) return;
+    const outcomes = this.contestants.flatMap(({ player, name, color, bot, away }) =>
+      player === undefined
+        ? []
+        : [{ player, name, won: winners.includes(color) && bot === null && !away }],
+    );
+    this.contestants = [];
+    this.hooks.onWon(outcomes);
   }
 
   /** Set the timer for whatever happens next if the current player does nothing. */

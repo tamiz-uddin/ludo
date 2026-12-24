@@ -1,5 +1,5 @@
-import { DEFAULT_RULES, SIX_PLAYER_RULES } from '@ludo/engine';
-import type { Color } from '@ludo/engine';
+import { BOARDS, DEFAULT_RULES, SIX_PLAYER_RULES } from '@ludo/engine';
+import type { Color, GameState } from '@ludo/engine';
 import type { GameUpdate, RoomView } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../../server/config.ts';
@@ -15,6 +15,7 @@ function setup(...dice: number[]) {
   let last: RoomView | undefined;
   const onClosed = vi.fn();
   const onViewersDone = vi.fn();
+  const onWon = vi.fn();
   const room = new Room('ABCDE', DEFAULT_RULES, DEFAULT_CONFIG, {
     rollDie: () => dice.shift() ?? 1,
     onState: (view) => (last = view),
@@ -22,12 +23,13 @@ function setup(...dice: number[]) {
     onSwapped: () => {},
     onRemoved: (color) => removed.push(color),
     onViewersDone,
+    onWon,
     onClosed,
   });
   room.join('A');
   room.join('B');
   const seat = (color: Color) => room.view().seats.find((s) => s.color === color);
-  return { room, updates, removed, onClosed, onViewersDone, seat, lastState: () => last! };
+  return { room, updates, removed, onClosed, onViewersDone, onWon, seat, lastState: () => last! };
 }
 
 function refused(code: string, run: () => void) {
@@ -114,6 +116,7 @@ describe('team games', () => {
       onSwapped: (a: Color, b: Color) => void swaps.push([a, b]),
       onRemoved: () => {},
       onViewersDone: () => {},
+      onWon: () => {},
       onClosed: () => {},
     };
     const room = new Room('ABCDE', { ...DEFAULT_RULES, teams: true }, DEFAULT_CONFIG, hooks, options);
@@ -178,6 +181,7 @@ describe('quick match', () => {
       onSwapped: () => {},
       onRemoved: (color: Color) => removed.push(color),
       onViewersDone: () => {},
+      onWon: () => {},
       onClosed: () => {},
     };
     const room = new Room('ABCDE', DEFAULT_RULES, DEFAULT_CONFIG, hooks, { isPublic: true });
@@ -470,6 +474,7 @@ describe('six seats', () => {
       onSwapped: () => {},
       onRemoved: () => {},
       onViewersDone: () => {},
+      onWon: () => {},
       onClosed: () => {},
     };
     const room = new Room('ABCDE', SIX_PLAYER_RULES, DEFAULT_CONFIG, hooks, { board: 6, ...options });
@@ -490,29 +495,13 @@ describe('six seats', () => {
     });
   });
 
-  it('take no bots, and a room for four has no pink or purple', () => {
-    refused('NOT_ALLOWED', () => roomForSix().setBot('red', 'pink', 'hard'));
+  it('take bots, and a room for four has no pink or purple', () => {
+    const six = roomForSix();
+    six.setBot('red', 'pink', 'expert');
+    expect(six.view().seats.find((s) => s.color === 'pink')?.bot).toBe('expert');
     const { room } = setup();
     refused('NOT_ALLOWED', () => room.setBot('red', 'pink', 'hard'));
     refused('NOT_ALLOWED', () => room.takeSeat('red', 'purple'));
-  });
-
-  it('play on for someone who leaves, but not in the next game', () => {
-    const room = roomForSix();
-    room.join('C');
-    room.start('red');
-    room.leave('blue');
-    expect(room.view().seats.find((s) => s.color === 'blue')?.bot).toBe('medium');
-    const game = room.view().game!;
-    (room as unknown as { game: object }).game = { ...game, phase: 'over' };
-    room.start('red');
-    expect(room.view().game!.players).toEqual(['red', 'green']);
-
-    room.leave('green');
-    (room as unknown as { game: object }).game = { ...game, phase: 'over' };
-    refused('NEED_PLAYERS', () => room.start('red'));
-    room.toLobby('red');
-    expect(room.view().seats.map((s) => s.color)).toEqual(['red']);
   });
 
   it('are kept apart from four in a quick match, and wait longer to fill', () => {
@@ -580,5 +569,81 @@ describe('pausing', () => {
     room.start('red');
     (room as unknown as { isPublic: boolean }).isPublic = true;
     refused('NOT_ALLOWED', () => room.setPaused('red', true));
+  });
+});
+
+describe('results for the leaderboard', () => {
+  /** A game where everyone's tokens are home but red's last, which needs a 1. */
+  function nearlyWon(teams = false) {
+    const onWon = vi.fn();
+    const hooks = {
+      rollDie: () => 1,
+      onState: () => {},
+      onUpdate: () => {},
+      onSwapped: () => {},
+      onRemoved: () => {},
+      onViewersDone: () => {},
+      onWon,
+      onClosed: () => {},
+    };
+    const room = new Room('ABCDE', { ...DEFAULT_RULES, teams }, DEFAULT_CONFIG, hooks);
+    for (const name of ['A', 'B', 'C']) room.join(name, 'man', `id-${name}`);
+    room.setBot('red', 'blue', 'easy');
+    room.start('red');
+    const inside = room as unknown as { game: GameState };
+    const { home } = BOARDS[4];
+    const { tokens } = inside.game;
+    inside.game = {
+      ...inside.game,
+      tokens: {
+        ...tokens,
+        red: [home, home, home, home - 1],
+        yellow: teams ? [home, home, home, home] : tokens.yellow,
+      },
+      ranking: teams ? ['yellow'] : [],
+    };
+    const win = () => {
+      room.play('red', room.view().seq, { kind: 'roll' });
+      room.play('red', room.view().seq, { kind: 'move', token: 3 });
+    };
+    return { room, onWon, win };
+  }
+  const outcome = (name: string, won: boolean) => ({ name, player: `id-${name}`, won });
+
+  it('are sent once, as soon as someone wins, without bots', () => {
+    const { room, onWon, win } = nearlyWon();
+    win();
+    expect(room.view().game!.phase).not.toBe('over'); // Still playing for second place.
+    expect(onWon).toHaveBeenCalledExactlyOnceWith([
+      outcome('A', true),
+      outcome('B', false),
+      outcome('C', false),
+    ]);
+    vi.advanceTimersByTime(turnMs * 20);
+    expect(onWon).toHaveBeenCalledOnce();
+  });
+
+  it('count someone who left early as beaten', () => {
+    const { room, onWon, win } = nearlyWon();
+    room.leave('yellow');
+    win();
+    expect(onWon.mock.calls[0]![0]).toContainEqual(outcome('B', false));
+  });
+
+  it('give nobody a win that a bot finished for them', () => {
+    const { room, onWon } = nearlyWon();
+    room.handOver('red');
+    vi.advanceTimersByTime(turnMs);
+    expect(onWon.mock.calls[0]![0]).toContainEqual(outcome('A', false));
+  });
+
+  it('give both partners the win', () => {
+    const { onWon, win } = nearlyWon(true);
+    win();
+    expect(onWon).toHaveBeenCalledExactlyOnceWith([
+      outcome('A', true),
+      outcome('B', true),
+      outcome('C', false),
+    ]);
   });
 });

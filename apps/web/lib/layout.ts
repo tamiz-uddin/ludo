@@ -33,6 +33,8 @@ export interface BoardLayout {
     /** Its width, or its diameter when round. */
     readonly size: number;
     readonly round: boolean;
+    /** Width of the coloured band around a round one. */
+    readonly band: number;
   };
   /** The name plate, which sits over the photo's lower edge. */
   readonly plate: {
@@ -184,7 +186,7 @@ function squareLayout(near: Color): BoardLayout {
     homeDepth: 1.5,
     yardCentre,
     yardOutline: (color) => squareOf(3, yardCentre(color)),
-    photo: { size: 4.9, round: false },
+    photo: { size: 4.9, round: false, band: 0 },
     plate: { scale: 1, offset: 2.42, widest: 4.7 },
     outline: (margin) => squareOf(7.5 + margin),
     trim: 1,
@@ -220,8 +222,8 @@ const HEX_YARD_SPOTS: readonly Point[] = [
 /** Along the arm from the centre, and clockwise across it. */
 const HEX_HOME_SPOTS: readonly Point[] = [
   [2.05, 0.68],
-  [2.05, 0],
   [2.05, -0.68],
+  [2.05, 0],
   [1.25, 0],
 ];
 
@@ -275,7 +277,7 @@ function hexLayout(near: Color): BoardLayout {
         place(own, HEX_HALF, 1.5),
       ];
     },
-    photo: { size: 3.98, round: true },
+    photo: { size: 3.7, round: true, band: 0.24 },
     plate: { scale: 0.86, offset: 1.42, widest: 3.5 },
     outline: (margin) =>
       Array.from({ length: 6 }, (_, i) =>

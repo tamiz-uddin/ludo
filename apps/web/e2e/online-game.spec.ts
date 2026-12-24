@@ -114,8 +114,20 @@ test('two browsers finish a game, through a refresh and a dropped connection', a
   const winner = await host.page.locator('#results-title').textContent();
   await expect(guest.page.locator('#results-title')).toHaveText(winner!);
 
+  await host.page.getByRole('button', { name: 'Match statistics' }).click();
+  const statistics = host.page.getByRole('dialog', { name: 'Match statistics' });
+  await expect(statistics.getByRole('listitem').first()).toContainText('1st');
+  await expect(statistics.getByRole('listitem').first()).toContainText('Progress100%');
+  await host.page.keyboard.press('Escape');
+  await expect(statistics).toHaveCount(0);
+
   await host.page.getByRole('button', { name: 'Change players' }).click();
   await expect(guest.page.getByRole('heading', { name: 'Room code' })).toBeVisible();
+
+  await guest.page.getByRole('button', { name: 'Leave room' }).click();
+  await guest.page.getByRole('button', { name: 'Leaderboard' }).click();
+  const mine = guest.page.getByRole('dialog', { name: 'Leaderboard' }).getByRole('row', { name: /You/ });
+  await expect(mine).toContainText(winner === 'Guest wins' ? '11100%' : '010%');
   expect([...host.errors, ...guest.errors]).toEqual([]);
   await Promise.all([host.close(), guest.close()]);
 });
@@ -272,7 +284,7 @@ async function joinWithoutPage(origin: string, code: string, name: string) {
     if (room.game && !room.seats.find((s) => s.name === name)?.away) socket.emit('game:away', {}, () => {});
   });
   const reply = await socket.emitWithAck('room:join', { code, name, gender: 'man' });
-  expect(reply).toMatchObject({ ok: true });
+  expect(reply.error).toBeUndefined();
   return socket;
 }
 
@@ -291,12 +303,12 @@ test('six people play on their own board, and only the host can pause', async ({
   await host.page.getByText('6 players').click();
   await host.page.getByRole('button', { name: 'Create a room' }).click();
   const code = (await host.page.locator('h1 + p').textContent())!;
-  await expect(host.page.getByText('Open seat')).toHaveCount(5);
-  await expect(host.page.locator('select')).toHaveCount(0);
+  await expect(host.page.locator('select')).toHaveCount(5);
+  await host.page.getByLabel('Purple seat').selectOption('expert');
 
   await joinByLink(guest.page, code, 'Guest');
   const others = await Promise.all(
-    ['Three', 'Four', 'Five', 'Six'].map((name) => joinWithoutPage(baseURL!, code, name)),
+    ['Three', 'Four', 'Five'].map((name) => joinWithoutPage(baseURL!, code, name)),
   );
   await host.page.getByRole('button', { name: 'Start game' }).click();
   await expect(guest.page.locator('header')).toContainText('0/2 home');
@@ -336,7 +348,15 @@ test('six people play on their own board, and only the host can pause', async ({
   await expect(guest.page.getByRole('heading', { name: 'Game paused' })).toBeHidden();
   await expect(turn).toBeInViewport({ ratio: 1 });
 
-  await Promise.all([play(host.page), play(guest.page)]);
+  await Promise.all(
+    [host, guest].map(async ({ page }) => {
+      await play(page, 15);
+      // Bots finish it, because a whole game takes minutes here.
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await page.getByRole('button', { name: 'Let a bot play for me' }).click();
+    }),
+  );
+  await expect(host.page.locator('#results-title')).toBeVisible({ timeout: 90_000 });
   await expect(host.page.locator('header')).toContainText('2/2 home');
   const winner = await host.page.locator('#results-title').textContent();
   await expect(guest.page.locator('#results-title')).toHaveText(winner!);
