@@ -6,6 +6,7 @@ import { getReady } from '../lib/pwa.ts';
 import { keepLocalGame } from '../lib/saved.ts';
 import { loadSettings } from '../lib/settings.ts';
 import { useGame } from '../lib/store.ts';
+import { ChatPanel } from './Chat.tsx';
 import { GameView } from './GameView.tsx';
 import { Home } from './Home.tsx';
 import { Lobby } from './Lobby.tsx';
@@ -23,7 +24,7 @@ export function App() {
 
   useEffect(() => {
     loadSettings();
-    useOnline.getState().restore();
+    useOnline.getState().restore(readInvite());
     return keepLocalGame();
   }, []);
 
@@ -34,8 +35,14 @@ export function App() {
     if (forSix) import('./scene/Scene.tsx').then((m) => m.prepareScene(6)).catch(() => {});
   }, [forSix]);
 
-  if (playing) return <GameView />;
-  if (inRoom) return isPublic ? <QuickLobby /> : <Lobby />;
+  if (playing || inRoom) {
+    return (
+      <>
+        {playing ? <GameView /> : isPublic ? <QuickLobby /> : <Lobby />}
+        <ChatPanel />
+      </>
+    );
+  }
   // The key remounts the menu once the link's code is known, after hydration.
   return <Home key={invite} invite={invite.slice(0, 7)} />;
 }

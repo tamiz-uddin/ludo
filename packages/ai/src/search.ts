@@ -14,10 +14,16 @@ export type Judge = (state: GameState) => Scores;
 
 class OutOfTime extends Error {}
 
-/** Tokens on the same square have the same moves, so keep one of each. */
+/**
+ * Tokens on the same square have the same moves, so keep one of each. A third token there can also
+ * move without the pair, and then it goes further.
+ */
 export function distinctMoves(state: GameState): Move[] {
   const seen = new Set<number>();
-  return legalMoves(state).filter((m) => !seen.has(m.from) && seen.add(m.from));
+  return legalMoves(state).filter(({ from, to }) => {
+    const key = from * 100 + to;
+    return !seen.has(key) && seen.add(key);
+  });
 }
 
 /**

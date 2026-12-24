@@ -51,17 +51,52 @@ function opponentsAt(state: GameState, color: Color, square: number): TokenRef[]
   return found;
 }
 
+/** Those of these tokens that stand as a pair, with another token of their own side. */
+function pairsAmong(state: GameState, tokens: readonly TokenRef[]): TokenRef[] {
+  if (tokens.length < 2) return [];
+  return tokens.filter(({ color }) => {
+    const side = sideOf(state, color);
+    return tokens.filter((t) => side.includes(t.color)).length >= 2;
+  });
+}
+
+/** How many tokens this colour's side has on a ring square. */
+function countAt(state: GameState, color: Color, square: number): number {
+  const board = boardOf(state);
+  let count = 0;
+  for (const own of sideOf(state, color)) {
+    for (const p of state.tokens[own]) if (ringIndex(board, own, p) === square) count++;
+  }
+  return count;
+}
+
 /**
- * Whether a pair of opponents stands in the way. Only one side can occupy an unsafe square, so any
- * two opponents there are a pair. Nobody can land on one, and with `blocks` nobody can pass one.
+ * The token locked in a pair with this one, or null if it moves alone. Partners' tokens are never
+ * locked together, because neither player could move them both. With three on a square the last one
+ * is free, since it leaves a pair behind.
  */
+export function pairedToken(state: GameState, color: Color, token: number): number | null {
+  if (!state.rules.blocks) return null;
+  const board = boardOf(state);
+  const at = state.tokens[color][token]!;
+  const square = ringIndex(board, color, at);
+  if (square === null || board.safe.has(square)) return null;
+  const here = state.tokens[color].flatMap((p, i) => (p === at ? [i] : []));
+  return here[here.indexOf(token) ^ 1] ?? null;
+}
+
+/** Whether a pair of opponents stands in the way. Pairs on safe squares never do. */
 function isBlocked(state: GameState, color: Color, from: number, to: number): boolean {
   const board = boardOf(state);
-  for (let p = state.rules.blocks ? from + 1 : to; p <= Math.min(to, board.lastRing); p++) {
-    const square = ringIndex(board, color, p)!;
-    if (!board.safe.has(square) && opponentsAt(state, color, square).length >= 2) return true;
-  }
-  return false;
+  const isPairAt = (progress: number) => {
+    const square = ringIndex(board, color, progress);
+    if (square === null || board.safe.has(square)) return false;
+    return pairsAmong(state, opponentsAt(state, color, square)).length > 0;
+  };
+  if (!state.rules.blocks) return isPairAt(to);
+  for (let p = from + 1; p < to; p++) if (isPairAt(p)) return true;
+  // Leaving a pair's square would pass it. Two together may, or two pairs could hold each other forever.
+  return isPairAt(from) && countAt(state, color, ringIndex(board, color, from)!) < 2;
 }
 
 /** Moves available for the pending roll. Empty outside the 'move' phase. */
@@ -74,14 +109,17 @@ export function legalMoves(state: GameState): Move[] {
   const moves: Move[] = [];
   state.tokens[color].forEach((from, token) => {
     if (from === YARD && die !== 6) return;
-    const to = from === YARD ? 0 : from + die;
+    const pairedWith = pairedToken(state, color, token);
+    if (pairedWith !== null && die % 2 !== 0) return;
+    const to = from === YARD ? 0 : from + (pairedWith === null ? die : die / 2);
     if (to > board.home) return;
     if (isBlocked(state, color, from, to)) return;
 
     const square = ringIndex(board, color, to);
-    const captures =
-      square === null || board.safe.has(square) ? [] : opponentsAt(state, color, square);
-    moves.push({ color, token, from, to, captures });
+    const there = square === null || board.safe.has(square) ? [] : opponentsAt(state, color, square);
+    // Only a pair captures a pair.
+    const spared = pairedWith === null ? pairsAmong(state, there) : [];
+    moves.push({ color, token, from, to, pairedWith, captures: there.filter((t) => !spared.includes(t)) });
   });
   return moves;
 }
@@ -165,7 +203,7 @@ export function applyMove(state: GameState, token: number): Result {
   const { color } = move;
   const { home } = boardOf(state);
   const tokens: Record<Color, readonly number[]> = { ...state.tokens };
-  tokens[color] = tokens[color].with(token, move.to);
+  tokens[color] = tokens[color].map((p, i) => (i === token || i === move.pairedWith ? move.to : p));
   const lost: Record<Color, number> = { ...state.lost };
   for (const hit of move.captures) {
     tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);

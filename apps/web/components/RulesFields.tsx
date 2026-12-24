@@ -3,7 +3,7 @@ import type { BoardSize, Rules } from '@ludo/engine';
 
 const OPTIONS: { key: Exclude<keyof Rules, 'tokensToFinish'>; label: string }[] = [
   { key: 'livelyDice', label: 'Lively dice, with more sixes and captures' },
-  { key: 'blocks', label: 'Opponents cannot pass two matching tokens' },
+  { key: 'blocks', label: 'Pairs move together, and nobody can pass them' },
   { key: 'threeSixesForfeit', label: 'Three sixes in a row lose the turn' },
   { key: 'playForPlaces', label: 'Keep playing for second and third' },
 ];

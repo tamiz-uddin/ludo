@@ -122,8 +122,9 @@ describe('captures', () => {
     expect(result.state.lost).toMatchObject({ red: 0, green: 0, yellow: 1, blue: 0 });
   });
 
-  it('cannot touch a pair, but can pass it', () => {
-    const state = setup({ red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }); // A pair on ring 3.
+  it('cannot touch a pair without blocks, but can pass it', () => {
+    // A pair on ring 3.
+    const state = setup({ red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }, { rules: { blocks: false } });
     expect(movable(state, 1)).toEqual([0]);
     expect(movable(state, 2)).toEqual([]);
     expect(movable(state, 4)).toEqual([0]);
@@ -158,30 +159,98 @@ describe('captures', () => {
 });
 
 describe('blocks', () => {
-  const tokens = { red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }; // Block on ring 3.
+  // Yellow 29 is ring 3, and yellow 34 is ring 8, a star.
+  const lone = { red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] };
 
-  it('stops opponents landing or passing, but not stopping short', () => {
-    const state = setup(tokens, { rules: { blocks: true } });
+  it('stop opponents passing a pair', () => {
+    const state = setup(lone);
     expect(movable(state, 1)).toEqual([0]);
-    expect(movable(state, 2)).toEqual([]);
+    expect(movable(state, 3)).toEqual([]);
     expect(movable(state, 4)).toEqual([]);
   });
 
-  it('does not stop the colour that made it', () => {
-    const state = setup(
-      { red: [1, 3, 3, -1] },
-      { rules: { blocks: true } },
-    );
-    expect(movable(state, 4)).toContain(0);
+  it('let a lone token land on a pair, where nothing happens', () => {
+    const state = play(setup(lone), 2, 0);
+    expect(state.tokens).toMatchObject({ red: [3, -1, -1, -1], yellow: [29, 29, -1, -1] });
+    expect(state).toMatchObject({ current: 'yellow', captures: { red: 0 }, lost: { yellow: 0 } });
   });
 
-  it('has no effect on safe squares', () => {
-    const state = setup(
-      { red: [6, -1, -1, -1], yellow: [34, 34, -1, -1] },
-      { rules: { blocks: true } },
-    );
+  it('hold a lone token on the square until the pair has gone', () => {
+    const held = setup({ red: [3, -1, -1, -1], yellow: [29, 29, -1, -1] });
+    for (const die of [1, 2, 3, 4, 5]) expect(movable(held, die)).toEqual([]);
+    const gone = play({ ...held, current: 'yellow' }, 2, 0);
+    expect(gone.tokens).toMatchObject({ red: [3, -1, -1, -1], yellow: [30, 30, -1, -1] });
+    expect(movable(gone, 1)).toEqual([0]);
+  });
+
+  it('move a pair together, by half of an even roll', () => {
+    const state = setup({ red: [10, 10, -1, -1] });
+    for (const die of [1, 3, 5]) expect(movable(state, die)).toEqual([]);
+    for (const [die, to] of [[2, 11], [4, 12]] as const) {
+      expect(play(state, die, 0).tokens.red).toEqual([to, to, -1, -1]);
+      expect(play(state, die, 1).tokens.red).toEqual([to, to, -1, -1]);
+    }
+    // A six still releases a token, and still rolls again.
+    expect(movable(state, 6)).toEqual([0, 1, 2, 3]);
+    expect(play(state, 6, 0)).toMatchObject({ current: 'red', tokens: { red: [13, 13, -1, -1] } });
+  });
+
+  it('let a pair split only on a safe square', () => {
+    const star = play(setup({ red: [7, 7, -1, -1] }), 2, 0);
+    expect(star.tokens.red).toEqual([8, 8, -1, -1]);
+    expect(play({ ...star, current: 'red' }, 3, 0).tokens.red).toEqual([11, 8, -1, -1]);
+  });
+
+  it('let a pair into the home column, where each token goes on alone', () => {
+    const state = play(setup({ red: [49, 49, -1, -1] }), 4, 0);
+    expect(state.tokens.red).toEqual([51, 51, -1, -1]);
+    expect(play({ ...state, current: 'red' }, 5, 1).tokens.red).toEqual([51, 56, -1, -1]);
+  });
+
+  it('let a pair capture a pair, and lone tokens too', () => {
+    const pair = play(setup({ red: [1, 1, -1, -1], yellow: [29, 29, -1, -1] }), 4, 0);
+    expect(pair.tokens).toMatchObject({ red: [3, 3, -1, -1], yellow: [-1, -1, -1, -1] });
+    expect(pair).toMatchObject({ current: 'red', captures: { red: 1 }, lost: { yellow: 2 } });
+    const single = play(setup({ red: [1, 1, -1, -1], yellow: [29, -1, -1, -1] }), 4, 0);
+    expect(single.tokens.yellow).toEqual([-1, -1, -1, -1]);
+  });
+
+  it('stop a pair passing a pair', () => {
+    const state = setup({ red: [1, 1, -1, -1], yellow: [28, 28, -1, -1] }); // On ring 2.
+    expect(movable(state, 2)).toEqual([0, 1]);
+    expect(movable(state, 4)).toEqual([]);
+  });
+
+  it('leave the third token on a square free to go', () => {
+    const state = setup({ red: [10, 10, 10, -1] });
+    expect(movable(state, 3)).toEqual([2]);
+    expect(play(state, 4, 2).tokens.red).toEqual([10, 10, 14, -1]);
+    expect(play(state, 4, 0).tokens.red).toEqual([12, 12, 10, -1]);
+  });
+
+  it('do not stop the colour that made the pair', () => {
+    expect(movable(setup({ red: [1, 3, 3, -1] }), 4)).toContain(0);
+  });
+
+  it('have no effect on safe squares', () => {
+    const state = setup({ red: [6, -1, -1, -1], yellow: [34, 34, -1, -1] });
     expect(movable(state, 2)).toEqual([0]);
     expect(movable(state, 3)).toEqual([0]);
+  });
+
+  it('do not hold two pairs that share a square', () => {
+    const state = setup({ red: [3, 3, -1, -1], yellow: [29, 29, -1, -1] });
+    expect(movable(state, 2)).toEqual([0, 1]);
+    expect(movable({ ...state, current: 'yellow' }, 2)).toEqual([0, 1]);
+  });
+
+  it('do not lock partners together, though they are still a pair to others', () => {
+    const all = { players: [...COLORS], rules: { teams: true } };
+    const state = setup({ red: [3, -1, -1, -1], yellow: [29, -1, -1, -1], blue: [14, -1, -1, -1] }, all);
+    expect(movable(state, 3)).toEqual([0]);
+    const blue = { ...state, current: 'blue' as const }; // On ring 1, two behind them.
+    expect(movable(blue, 3)).toEqual([]);
+    expect(play(blue, 2, 0).tokens).toMatchObject({ red: [3, -1, -1, -1], yellow: [29, -1, -1, -1] });
   });
 });
 
@@ -297,8 +366,8 @@ describe('team games', () => {
     expect(state.current).toBe('green');
     // Blue 14 is ring 1, two behind them.
     const blue = { ...state, current: 'blue' as const, tokens: { ...state.tokens, blue: [14, -1, -1, -1] } };
-    expect(movable(blue, 2)).toEqual([]);
-    expect(movable(blue, 3)).toEqual([0]);
+    expect(play(blue, 2, 0).tokens).toMatchObject({ red: [3, -1, -1, -1], yellow: [29, -1, -1, -1] });
+    expect(movable(blue, 3)).toEqual([]);
   });
 
   it('still let opponents capture a lone token', () => {

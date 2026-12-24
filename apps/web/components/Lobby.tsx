@@ -5,6 +5,7 @@ import type { Level } from '@ludo/ai';
 import type { Color } from '@ludo/engine';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
+import { ChatButton } from './Chat.tsx';
 import { InviteLink } from './InviteLink.tsx';
 import { LobbyLayout } from './LobbyLayout.tsx';
 import { LobbySeats } from './LobbySeats.tsx';
@@ -29,7 +30,10 @@ export function Lobby() {
             {room.code}
           </p>
         </div>
-        <InviteLink code={room.code} />
+        <div className="flex flex-wrap gap-2">
+          <InviteLink code={room.code} />
+          <ChatButton className="key-quiet px-4 py-2" />
+        </div>
       </div>
       {isHost ? (
         <label className="mt-5 flex cursor-pointer items-center justify-between gap-3 split:mt-3 split:text-sm seated:mt-7 seated:text-base">

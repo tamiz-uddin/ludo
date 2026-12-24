@@ -161,11 +161,13 @@ export function selectLayout({ game, seats, remote }: GameStore): BoardLayout {
   return layoutFor(near ?? colors.at(-1)!, size);
 }
 
-/** The one token a person here can move, or null if there is a choice to make. */
+/** The one token a person here can move, or either of a lone pair. Null if there is a choice to make. */
 export function selectOnlyMove(state: GameStore): number | null {
   if (!selectCanAct(state) || state.game?.phase !== 'move') return null;
   const moves = legalMoves(state.game);
-  return moves.length === 1 ? moves[0]!.token : null;
+  const [first, second] = moves;
+  const isOnePair = moves.length === 2 && first!.pairedWith === second!.token;
+  return moves.length === 1 || isOnePair ? first!.token : null;
 }
 
 /** Work out the animation for a server update, or null if it does not fit this state. */

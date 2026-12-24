@@ -14,7 +14,7 @@ import type {
 } from '@ludo/protocol';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, readConfig } from '../../server/config.ts';
 import type { Config } from '../../server/config.ts';
 import { attachGameServer } from '../../server/game.ts';
@@ -136,6 +136,10 @@ describe('requests', () => {
       ['room:quick', { name: 'A', gender: 'man', teams: true, board: 6 }],
       ['room:join', { code: '../..', name: 'A', gender: 'woman' }],
       ['room:resume', { token: { $ne: null } }],
+      ['room:peek', { token: 'short' }],
+      ['chat:say', { text: ' \u202E ' }],
+      ['chat:say', { text: 'x'.repeat(121) }],
+      ['chat:react', { reaction: '<b>' }],
       ['game:move', { seq: 1, token: 9 }],
     ];
     for (const [event, data] of bad) {
@@ -299,6 +303,8 @@ describe('rooms', () => {
       ['game:back', {}],
       ['room:start', {}],
       ['room:listed', { listed: true }],
+      ['chat:say', { text: 'Hello' }],
+      ['chat:react', { reaction: '👍' }],
     ] as [RequestName, never][]) {
       expect(await ask(viewer, event, data)).toMatchObject({ error: 'NOT_IN_ROOM' });
     }
@@ -443,5 +449,77 @@ describe('config', () => {
     expect(readConfig({}).trustProxy).toBe(false);
     expect(readConfig({ TRUST_PROXY: '1' }).trustProxy).toBe(true);
     expect(() => readConfig({ TRUST_PROXY: 'yes' })).toThrow();
+  });
+});
+
+describe('returning after closing the browser', () => {
+  it('says whether a seat is still there, without taking it', async () => {
+    await boot();
+    const [host, guest] = [open(), open()];
+    const { room } = await create(host);
+    const { token } = await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    await must(host, 'room:start', {});
+    const replaced = vi.fn();
+    guest.on('session:replaced', replaced);
+    const later = open();
+    expect(await must(later, 'room:peek', { token })).toEqual({ code: room.code, connected: true });
+    expect(replaced).not.toHaveBeenCalled();
+
+    guest.disconnect();
+    await expect
+      .poll(() => must(later, 'room:peek', { token }))
+      .toEqual({ code: room.code, connected: false });
+    expect(await must(later, 'room:resume', { token })).toMatchObject({ color: 'yellow' });
+
+    await must(later, 'room:leave', {});
+    expect(await ask(later, 'room:peek', { token })).toEqual({ ok: false, error: 'NOT_FOUND' });
+  });
+});
+
+describe('chat', () => {
+  async function table() {
+    await boot();
+    const [host, guest] = [open(), open()];
+    const { room } = await create(host);
+    await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    return { host, guest, code: room.code };
+  }
+
+  it('goes to players and viewers, and to those who come in later', async () => {
+    const { host, guest, code } = await table();
+    await must(host, 'room:start', {});
+    const viewer = open();
+    await must(viewer, 'room:watch', { code });
+    const heard = [host, viewer].map((c) => new Promise((resolve) => c.once('chat:message', resolve)));
+    // Bengali needs the joiner in the middle. The line break and the direction mark go.
+    await must(guest, 'chat:say', { text: ' \u09b0\u200d\u09cd\u09af\nhi\u202E ' });
+    const message = { id: 1, color: 'yellow', name: 'B', text: '\u09b0\u200d\u09cd\u09af hi' };
+    expect(await Promise.all(heard)).toEqual([message, message]);
+
+    const late = open();
+    const history = new Promise((resolve) => late.once('chat:history', resolve));
+    await must(late, 'room:watch', { code });
+    expect(await history).toEqual([message]);
+  });
+
+  it('sends reactions, but does not keep them', async () => {
+    const { host, guest, code } = await table();
+    await must(host, 'room:start', {});
+    const seen = new Promise((resolve) => guest.once('chat:reaction', resolve));
+    await must(host, 'chat:react', { reaction: '🔥' });
+    expect(await seen).toEqual({ id: 1, color: 'red', name: 'A', reaction: '🔥' });
+    const late = open();
+    const history = new Promise((resolve) => late.once('chat:history', resolve));
+    await must(late, 'room:watch', { code });
+    expect(await history).toEqual([]);
+  });
+
+  it('stops someone who sends too much, and leaves their play alone', async () => {
+    const { host } = await table();
+    await must(host, 'room:start', {});
+    const replies = [];
+    for (let i = 0; i < 7; i++) replies.push((await ask(host, 'chat:say', { text: `${i}` })).ok);
+    expect(replies).toEqual([true, true, true, true, true, false, false]);
+    await must(host, 'game:roll', { seq: 1 });
   });
 });

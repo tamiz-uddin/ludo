@@ -27,7 +27,7 @@ export function captureRisk(state: GameState, color: Color, square: number): num
   const board = boardOf(state);
   if (board.safe.has(square)) return 0;
   const side = sideOf(state, color);
-  // A pair cannot be captured.
+  // Another pair can capture a pair, but so rarely that counting it does not make the bots stronger.
   let here = 0;
   for (const c of side) for (const p of state.tokens[c]) if (ringIndex(board, c, p) === square) here++;
   if (here >= 2) return 0;

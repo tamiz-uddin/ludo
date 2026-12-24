@@ -23,6 +23,9 @@ export function Home({ invite }: { invite: string }) {
   const notice = useOnline((s) => s.notice);
   const watchable = useOnline((s) => s.watchable);
   const watch = useOnline((s) => s.watch);
+  const held = useOnline((s) => s.held);
+  const busy = useOnline((s) => s.busy);
+  const { rejoin, dismissHeld } = useOnline.getState();
   return (
     <main className="mx-auto min-h-dvh max-w-md px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:max-w-xl split:grid split:max-w-7xl split:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] split:gap-6 split:py-0 split:pr-[max(1rem,env(safe-area-inset-right))] split:pl-[max(1rem,env(safe-area-inset-left))] seated:grid-cols-[minmax(0,1fr)_36rem] seated:gap-14 seated:px-8">
       <header className="@container split:sticky split:top-0 split:h-dvh">
@@ -61,6 +64,22 @@ export function Home({ invite }: { invite: string }) {
             </button>
           ))}
         </div>
+        {held && (
+          <section
+            aria-label="Your match"
+            className="surface mb-4 flex animate-pop flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3"
+          >
+            <p>You still have a seat in room {held}.</p>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy} onClick={rejoin} className="key px-4 py-2">
+                Rejoin
+              </button>
+              <button type="button" onClick={dismissHeld} className="key-quiet px-4 py-2">
+                Not now
+              </button>
+            </div>
+          </section>
+        )}
         {notice && (
           <div className="surface mb-4 flex animate-pop items-center justify-between gap-3 rounded-xl px-4 py-3">
             <p role="alert">{notice}</p>

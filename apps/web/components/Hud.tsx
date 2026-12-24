@@ -11,6 +11,7 @@ import { selectLow, useSettings } from '../lib/settings.ts';
 import { botFor, selectCanAct, useGame } from '../lib/store.ts';
 import { TROPHY } from '../lib/trophy.ts';
 import { Badge } from './Badge.tsx';
+import { ChatBubble, ChatButton } from './Chat.tsx';
 import { Menu } from './Menu.tsx';
 import { Statistics } from './Statistics.tsx';
 import { useAutoPlay } from './useAutoPlay.ts';
@@ -117,6 +118,7 @@ function PlayerChip({ color, crowded }: { color: Color; crowded: boolean }) {
           ))}
         </span>
       </span>
+      <ChatBubble color={color} />
     </li>
   );
 }
@@ -221,6 +223,7 @@ function Results() {
           <Statistics className="mt-2 w-full py-2 text-sm text-muted underline underline-offset-4 hover:text-cream">
             Match statistics
           </Statistics>
+          <ChatButton className="key-quiet mt-1 w-full py-2.5" />
           {isOnline && !isPublic && !isHost && (
             <p className="mt-2 text-muted">Waiting for the host to play again.</p>
           )}
@@ -395,7 +398,11 @@ function Controls() {
   const roll = useGame((s) => s.roll);
   const move = useGame((s) => s.move);
 
-  const moves = useMemo(() => (canAct ? legalMoves(game) : []), [game, canAct]);
+  // A pair moves as one, so it needs only one button.
+  const moves = useMemo(
+    () => (canAct ? legalMoves(game).filter((m) => m.pairedWith === null || m.token < m.pairedWith) : []),
+    [game, canAct],
+  );
   const canRoll = canAct && game.phase === 'roll';
   const botTurn = game.phase !== 'over' && bot !== null;
 
@@ -458,7 +465,7 @@ function Controls() {
                 key={m.token}
                 type="button"
                 onClick={() => move(m.token)}
-                aria-label={`Move token ${m.token + 1}, ${whereIs(m.from, boardOf(game))}${m.captures.length > 0 ? ', captures' : ''}`}
+                aria-label={`Move ${m.pairedWith === null ? `token ${m.token + 1}` : `tokens ${m.token + 1} and ${m.pairedWith + 1} together`}, ${whereIs(m.from, boardOf(game))}${m.captures.length > 0 ? ', captures' : ''}`}
                 className={button}
               >
                 {m.token + 1}
@@ -502,6 +509,7 @@ export function Hud({ children }: { children: ReactNode }) {
       <div className="col-start-2 row-start-1 p-3 wide:col-start-3 wide:justify-self-end">
         <Menu />
         <Statistics className={HEADER_BUTTON} />
+        <ChatButton className={HEADER_BUTTON} />
         <Viewers />
       </div>
       <Controls />

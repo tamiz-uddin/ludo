@@ -66,6 +66,23 @@ const player = z
   .regex(new RegExp(`^[0-9a-f]{${PLAYER_ID_BYTES * 2}}$`))
   .optional();
 
+/** One tap instead of typing. */
+export const REACTIONS = ['👍', '😂', '😍', '😮', '😢', '😡', '🔥', '👏'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+export const LONGEST_MESSAGE = 120;
+/**
+ * What someone says to the room, on one line. Control and direction-changing characters are dropped,
+ * except the two joiners that Bengali and some emoji need.
+ */
+const message = z
+  .string()
+  .max(LONGEST_MESSAGE * 4)
+  .transform((s) => s.replace(/\s+/g, ' ').replace(/(?![\u200c\u200d])\p{C}/gu, '').trim())
+  .pipe(z.string().min(1).max(LONGEST_MESSAGE));
+
+const token = z.string().length(43);
+
 /** The last seven days, or since the server began. */
 export const PERIODS = ['week', 'all'] as const;
 export type Period = (typeof PERIODS)[number];
@@ -97,7 +114,9 @@ export const requests = {
   /** Watch a match without playing. Private ones need their code, as joining does. */
   'room:watch': z.strictObject({ code }),
   /** Return to a seat after losing the connection. */
-  'room:resume': z.strictObject({ token: z.string().length(43) }),
+  'room:resume': z.strictObject({ token }),
+  /** Whether a seat is still there to return to, without taking it. */
+  'room:peek': z.strictObject({ token }),
   'room:leave': z.strictObject({}),
   /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. */
   'room:bot': z.strictObject({ color, level: z.enum(LEVELS).nullable() }),
@@ -114,6 +133,9 @@ export const requests = {
   'room:lobby': z.strictObject({}),
   /** Host only: stop the game for everyone, or carry on. It carries on by itself in the end. */
   'room:pause': z.strictObject({ paused: z.boolean() }),
+  /** Say something to everyone in the room. Viewers only read. */
+  'chat:say': z.strictObject({ text: message }),
+  'chat:react': z.strictObject({ reaction: z.enum(REACTIONS) }),
   /** `seq` is the last update the player saw, so late or repeated input is refused. */
   'game:roll': z.strictObject({ seq }),
   'game:move': z.strictObject({ seq, token: z.int().min(0).max(3) }),
@@ -236,6 +258,30 @@ export interface GameUpdate {
   turnMs: number | null;
 }
 
+export interface ChatMessage {
+  /** Goes up by one with everything said in the room. */
+  id: number;
+  color: Color;
+  /** The sender's name at the time, because the seat may change hands. */
+  name: string;
+  text: string;
+}
+
+/** Shown for a moment and not kept. */
+export interface ChatReaction {
+  id: number;
+  color: Color;
+  name: string;
+  reaction: Reaction;
+}
+
+/** A seat someone could return to. */
+export interface HeldSeat {
+  code: string;
+  /** It is open somewhere else right now, such as in another tab. */
+  connected: boolean;
+}
+
 export interface Session {
   /** Secret. Whoever holds it controls the seat. */
   token: string;
@@ -250,6 +296,7 @@ interface Responses {
   'room:list': RoomList;
   'room:watch': RoomView;
   'room:resume': Session;
+  'room:peek': HeldSeat;
   'leaders:list': Leaders;
 }
 
@@ -263,6 +310,10 @@ export type ClientEvents = {
 export interface ServerEvents {
   'room:state': (room: RoomView) => void;
   'game:update': (update: GameUpdate) => void;
+  'chat:message': (message: ChatMessage) => void;
+  'chat:reaction': (reaction: ChatReaction) => void;
+  /** What was said lately. Sent to someone who has just come in, before anything else. */
+  'chat:history': (messages: ChatMessage[]) => void;
   /** This player now has another seat. Sent before the room's new state. */
   'session:seat': (color: Color) => void;
   /** The same seat was opened somewhere else, so this connection is closing. */

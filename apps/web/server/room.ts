@@ -3,7 +3,17 @@ import type { Level } from '@ludo/ai';
 import { BOARDS, COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
 import type { BoardSize, Color, GameState, Rules } from '@ludo/engine';
 import { GENDERS, animationMs, randomName } from '@ludo/protocol';
-import type { Action, GameUpdate, Gender, LiveMatch, OpenRoom, RoomView } from '@ludo/protocol';
+import type {
+  Action,
+  ChatMessage,
+  ChatReaction,
+  GameUpdate,
+  Gender,
+  LiveMatch,
+  OpenRoom,
+  Reaction,
+  RoomView,
+} from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 import type { Outcome } from './leaderboard.ts';
@@ -29,6 +39,9 @@ const MOST_MISSED = 3;
 /** Viewers allowed in one room, since every change is sent to each of them. */
 const MOST_VIEWERS = 50;
 
+/** Messages kept for people who come in later. */
+const MOST_MESSAGES = 50;
+
 /** Shallow enough to take a few milliseconds, since every room shares one thread. */
 const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
 
@@ -52,6 +65,8 @@ export interface RoomHooks {
   rollDie: (game: GameState) => number;
   onState: (view: RoomView) => void;
   onUpdate: (update: GameUpdate) => void;
+  onMessage: (message: ChatMessage) => void;
+  onReaction: (reaction: ChatReaction) => void;
   /** Two seats changed places in the lobby. Called before the new state is sent. */
   onSwapped: (a: Color, b: Color) => void;
   /** Someone lost their seat without asking to leave. */
@@ -110,6 +125,8 @@ export class Room {
   /** When a paused game carries on by itself, or null when it is not paused. */
   private pausedUntil: number | null = null;
   private pauseTimer: NodeJS.Timeout | undefined;
+  private messages: ChatMessage[] = [];
+  private lastMessage = 0;
   private closed = false;
   private listed: boolean;
 
@@ -212,6 +229,26 @@ export class Room {
 
   removeViewer(id: string) {
     if (this.viewers.delete(id)) this.changed();
+  }
+
+  /** What was said lately. It lives only here, and goes when the room does. */
+  get history(): readonly ChatMessage[] {
+    return this.messages;
+  }
+
+  say(by: Color, text: string) {
+    const message = { id: ++this.lastMessage, color: by, name: this.seats.get(by)!.name, text };
+    this.messages = [...this.messages, message].slice(-MOST_MESSAGES);
+    this.hooks.onMessage(message);
+  }
+
+  react(by: Color, reaction: Reaction) {
+    const { name } = this.seats.get(by)!;
+    this.hooks.onReaction({ id: ++this.lastMessage, color: by, name, reaction });
+  }
+
+  isConnected(color: Color): boolean {
+    return this.seats.get(color)?.connected ?? false;
   }
 
   private sendViewersAway() {

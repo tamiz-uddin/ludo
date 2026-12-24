@@ -12,6 +12,8 @@ async function openPlayer(browser: Browser) {
     localStorage.setItem('ludo.settings', JSON.stringify({ sound: true, graphics: 'low' }));
   });
   const page = await context.newPage();
+  /** Another tab of the same browser. */
+  const newTab = () => context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // Pass the socket through, but keep hold of it so a test can cut the connection.
@@ -20,7 +22,7 @@ async function openPlayer(browser: Browser) {
     ws.connectToServer();
     cut = () => ws.close();
   });
-  return { page, errors, cutConnection: () => cut(), close: () => context.close() };
+  return { page, newTab, errors, cutConnection: () => cut(), close: () => context.close() };
 }
 
 /**
@@ -128,6 +130,99 @@ test('two browsers finish a game, through a refresh and a dropped connection', a
   await guest.page.getByRole('button', { name: 'Leaderboard' }).click();
   const mine = guest.page.getByRole('dialog', { name: 'Leaderboard' }).getByRole('row', { name: /You/ });
   await expect(mine).toContainText(winner === 'Guest wins' ? '11100%' : '010%');
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await Promise.all([host.close(), guest.close()]);
+});
+
+test('closing the browser keeps the seat, and a second tab asks before taking it', async ({
+  browser,
+}) => {
+  const host = await openPlayer(browser);
+  const guest = await openPlayer(browser);
+  const code = await createRoom(host.page, 'Host');
+  await joinByLink(guest.page, code, 'Guest');
+  await host.page.getByRole('button', { name: 'Start game' }).click();
+  await expect(guest.page.locator('header')).toContainText('Guest');
+
+  await guest.page.close();
+  await expect(host.page.locator('header')).toContainText('Offline');
+  const again = await guest.newTab();
+  await again.goto('/');
+  await expect(again.locator('header')).toContainText('Guest');
+  await expect(again.locator('header')).toContainText('(you)');
+  await expect(host.page.locator('header')).not.toContainText('Offline');
+
+  const second = await guest.newTab();
+  await second.goto('/');
+  await expect(second.getByText(`You still have a seat in room ${code}.`)).toBeVisible();
+  await expect(again.locator('header')).toContainText('(you)');
+  await second.getByRole('button', { name: 'Rejoin' }).click();
+  await expect(second.locator('header')).toContainText('(you)');
+  await expect(again.locator('p[role=alert]')).toContainText('This seat was opened in another tab.');
+  // The tab that lost the seat did not make the browser forget it.
+  await second.close();
+  await again.reload();
+  await expect(again.locator('header')).toContainText('(you)');
+
+  // Leaving is for good.
+  await again.getByRole('button', { name: 'Menu' }).click();
+  await again.getByRole('button', { name: 'Leave', exact: true }).click();
+  await again.getByRole('button', { name: 'Leave for good' }).click();
+  await expect(again.getByRole('button', { name: 'This device' })).toBeVisible();
+  await again.reload();
+  await expect(again.getByRole('button', { name: 'This device' })).toBeVisible();
+  expect(await again.evaluate(() => localStorage.getItem('ludo.seat'))).toBeNull();
+  expect(host.errors).toEqual([]);
+  await Promise.all([host.close(), guest.close()]);
+});
+
+test('players chat and react without disturbing the game', async ({ browser }, testInfo) => {
+  const host = await openPlayer(browser);
+  const guest = await openPlayer(browser);
+  const code = await createRoom(host.page, 'Host');
+  await joinByLink(guest.page, code, 'Guest');
+  await host.page.getByRole('button', { name: 'Chat' }).click();
+  await host.page.getByLabel('Message').fill('Shuru kori?');
+  await host.page.getByRole('button', { name: 'Send' }).click();
+  await expect(guest.page.getByRole('button', { name: 'Chat 1 new' })).toBeVisible();
+  await host.page.getByRole('button', { name: 'Close chat' }).click();
+  await host.page.getByRole('button', { name: 'Start game' }).click();
+  await expect(guest.page.locator('header')).toContainText('Host');
+
+  // It is the host's turn, and R would roll the dice anywhere else.
+  await host.page.getByRole('button', { name: 'Chat' }).click();
+  await host.page.getByLabel('Message').pressSequentially('r1 Ready');
+  await host.page.keyboard.press('Enter');
+  await expect(guest.page.locator('header')).toContainText('r1 Ready');
+  await expect(host.page.getByRole('button', { name: 'Roll' })).toHaveAttribute('aria-disabled', 'false');
+
+  await guest.page.getByRole('button', { name: /^Chat/ }).click();
+  const chat = guest.page.getByRole('region', { name: 'Chat' });
+  await expect(chat.getByRole('listitem').filter({ hasText: 'Shuru kori?' })).toBeVisible();
+  await guest.page.getByRole('button', { name: 'React 🔥' }).click();
+  await expect(host.page.locator('header')).toContainText('🔥');
+  await chat.getByRole('button', { name: 'Mute Host' }).click();
+  await expect(chat.getByText('No messages yet.')).toBeVisible();
+  await chat.getByRole('button', { name: 'Unmute Host' }).click();
+
+  for (const [width, height] of [[320, 568], [390, 780], [568, 320], [1280, 720]] as const) {
+    await guest.page.setViewportSize({ width, height });
+    const size = `${width} x ${height}`;
+    await expect(chat.getByRole('button', { name: 'Send' }), size).toBeInViewport({ ratio: 1 });
+    await expect(chat.getByRole('button', { name: 'Close chat' }), size).toBeInViewport({ ratio: 1 });
+    await host.page.getByRole('button', { name: 'React 👏' }).click();
+    await expect(guest.page.locator('header')).toContainText('👏');
+    await guest.page.screenshot({ path: testInfo.outputPath(`chat-${width}.png`) });
+  }
+  await guest.page.keyboard.press('Escape');
+  await guest.page.setViewportSize({ width: 390, height: 780 });
+  await expect(chat).toHaveCount(0);
+  await guest.page.screenshot({ path: testInfo.outputPath('closed.png') });
+
+  // Someone who comes back still sees what was said.
+  await guest.page.reload();
+  await guest.page.getByRole('button', { name: /^Chat/ }).click();
+  await expect(chat.getByRole('listitem').filter({ hasText: 'r1 Ready' })).toBeVisible();
   expect([...host.errors, ...guest.errors]).toEqual([]);
   await Promise.all([host.close(), guest.close()]);
 });

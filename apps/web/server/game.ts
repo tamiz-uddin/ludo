@@ -26,6 +26,10 @@ const MAX_REFUSED = 50;
 
 const PATH = '/socket.io/';
 
+/** What one connection can say: this many at once, then one every two seconds. */
+const CHAT_BURST = 5;
+const CHAT_PER_SECOND = 0.5;
+
 /** The Socket.IO room for people watching, apart from the players' one. */
 const viewersOf = (code: string) => `${code}:viewers`;
 
@@ -79,6 +83,8 @@ export function attachGameServer(http: HttpServer, config: Config) {
     onSeat: (token, color) => active.get(token)?.emit('session:seat', color),
     onState: (code, view) => io.to([code, viewersOf(code)]).emit('room:state', view),
     onUpdate: (code, update) => io.to([code, viewersOf(code)]).emit('game:update', update),
+    onMessage: (code, message) => io.to([code, viewersOf(code)]).emit('chat:message', message),
+    onReaction: (code, reaction) => io.to([code, viewersOf(code)]).emit('chat:reaction', reaction),
     onViewersDone: (code) => {
       io.to(viewersOf(code)).emit('watch:ended');
       io.socketsLeave(viewersOf(code));
@@ -97,6 +103,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
     const ip = addressOf(socket.request, config.trustProxy);
     connections.set(ip, (connections.get(ip) ?? 0) + 1);
     const limit = new Bucket(30, 20);
+    const chatLimit = new Bucket(CHAT_BURST, CHAT_PER_SECOND);
     let refused = 0;
     let entry: Entry | null = null;
     let watching: Room | null = null;
@@ -116,6 +123,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
         previous.emit('session:replaced');
         previous.disconnect();
       }
+      socket.emit('chat:history', [...next.room.history]);
       return { token: next.token, color: next.color, room: next.room.view() };
     }
 
@@ -140,6 +148,10 @@ export function attachGameServer(http: HttpServer, config: Config) {
 
     function limitEntry() {
       if (!entryLimit.take(ip)) throw new RequestError('RATE_LIMITED');
+    }
+
+    function limitChat() {
+      if (!chatLimit.take()) throw new RequestError('RATE_LIMITED');
     }
 
     function handle<K extends RequestName>(
@@ -192,6 +204,7 @@ export function attachGameServer(http: HttpServer, config: Config) {
       room.addViewer(socket.id);
       watching = room;
       void socket.join(viewersOf(code));
+      socket.emit('chat:history', [...room.history]);
       return room.view();
     });
     handle('room:resume', ({ token }) => {
@@ -201,6 +214,10 @@ export function attachGameServer(http: HttpServer, config: Config) {
       if (entry && entry.token !== token) exit();
       next.room.setConnected(next.color, true);
       return enter(next);
+    });
+    handle('room:peek', ({ token }) => {
+      const { room, color } = registry.find(token);
+      return { code: room.code, connected: room.isConnected(color) };
     });
     handle('room:leave', () => {
       exit();
@@ -234,6 +251,18 @@ export function attachGameServer(http: HttpServer, config: Config) {
     handle('room:pause', ({ paused }) => {
       const { room, color } = current();
       room.setPaused(color, paused);
+      return null;
+    });
+    handle('chat:say', ({ text }) => {
+      const { room, color } = current();
+      limitChat();
+      room.say(color, text);
+      return null;
+    });
+    handle('chat:react', ({ reaction }) => {
+      const { room, color } = current();
+      limitChat();
+      room.react(color, reaction);
       return null;
     });
     handle('game:roll', ({ seq }) => {

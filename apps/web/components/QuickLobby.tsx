@@ -1,6 +1,7 @@
 'use client';
 
 import { useOnline } from '../lib/online.ts';
+import { ChatButton } from './Chat.tsx';
 import { InviteLink } from './InviteLink.tsx';
 import { LobbyLayout } from './LobbyLayout.tsx';
 import { LobbySeats } from './LobbySeats.tsx';
@@ -35,11 +36,10 @@ export function QuickLobby() {
           <p role="status" className="mt-3 min-h-6 text-muted">
             {status}
           </p>
-          {room.seats.length < room.board && (
-            <div className="mt-4 split:mt-3 seated:mt-6">
-              <InviteLink code={room.code} />
-            </div>
-          )}
+          <div className="mt-4 flex flex-wrap gap-2 split:mt-3 seated:mt-6">
+            {room.seats.length < room.board && <InviteLink code={room.code} />}
+            <ChatButton className="key-quiet px-4 py-2" />
+          </div>
         </>
       }
       players={<LobbySeats room={room} me={me} note={(color) => (color === me ? 'You' : '')} />}

@@ -7,6 +7,7 @@ import type {
   Gender,
   Leaders,
   Period,
+  Reaction,
   Reply,
   RequestInput,
   RequestName,
@@ -18,6 +19,8 @@ import type {
 } from '@ludo/protocol';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
+import { useChat } from './chat.ts';
+import { dropSeat, heldSeat, holdSeat } from './heldSeat.ts';
 import { PLAYER_STYLE } from './players.ts';
 import type { Genders, Seats } from './players.ts';
 import { playerId } from './profile.ts';
@@ -26,7 +29,7 @@ import { DEFAULT_GENDERS, useGame } from './store.ts';
 type GameSocket = Socket<ServerEvents, ClientEvents>;
 type Failure = ErrorCode | 'OFFLINE';
 
-/** Kept per tab, so a refresh returns to the same seat. */
+/** Kept per tab, so a refresh returns to the same seat. `heldSeat` is for when the tab closes. */
 const SESSION_KEY = 'ludo.session';
 /** The code of the room this tab is watching. */
 const WATCH_KEY = 'ludo.watching';
@@ -60,6 +63,8 @@ interface OnlineStore {
   notice: string;
   /** A room that could not be joined because its match is on, but can be watched. */
   watchable: string | null;
+  /** The code of a room where this browser still has a seat, for the menu to offer. */
+  held: string | null;
   /** When the current turn runs out, by this device's clock. */
   turnEndsAt: number | null;
   /** When a quick match starts, by this device's clock. */
@@ -81,8 +86,15 @@ interface OnlineStore {
   ) => Promise<void>;
   /** Watch a match without playing. */
   watch: (code: string) => Promise<void>;
-  /** Go back to the seat or match this tab already had, if any. */
-  restore: () => void;
+  /**
+   * Go back to the seat or match this tab already had, or the seat this browser had before it was
+   * closed. `invite` is the room code in the page's link, if any.
+   */
+  restore: (invite: string) => void;
+  /** Take the seat in `held`. */
+  rejoin: () => void;
+  /** Stop offering it for now. The seat stays theirs. */
+  dismissHeld: () => void;
   leave: () => void;
   /** Let strangers find this room, or hide it. */
   setListed: (listed: boolean) => void;
@@ -96,6 +108,9 @@ interface OnlineStore {
   /** Let a bot play this player's turns until `back`. */
   handOver: () => void;
   back: () => void;
+  /** Say something to the room. Gives what went wrong, or an empty string. */
+  say: (text: string) => Promise<string>;
+  react: (reaction: Reaction) => Promise<string>;
 }
 
 let socket: GameSocket | null = null;
@@ -132,7 +147,18 @@ async function getSocket(): Promise<GameSocket> {
     useGame.getState().receive(update);
   });
   created.on('session:seat', (me) => useOnline.setState({ me }));
-  created.on('session:replaced', () => forget('This seat was opened in another tab.'));
+  created.on('session:replaced', () => {
+    // The other tab has the seat now, so the browser should go on holding it.
+    sessionStorage.removeItem(SESSION_KEY);
+    forget('This seat was opened in another tab.');
+  });
+  created.on('chat:history', (messages) => useChat.getState().load(messages));
+  created.on('chat:message', (message) => {
+    if (isInRoom()) useChat.getState().hear(message, message.color === useOnline.getState().me);
+  });
+  created.on('chat:reaction', (reaction) => {
+    if (isInRoom()) useChat.getState().see(reaction);
+  });
   created.on('watch:ended', () => {
     if (useOnline.getState().watching) forget(MATCH_OVER);
   });
@@ -213,7 +239,8 @@ function showRoom(room: RoomView) {
 
 function enter({ token, color, room }: Session) {
   sessionStorage.setItem(SESSION_KEY, token);
-  useOnline.setState({ me: color, connected: true, notice: '' });
+  holdSeat(token);
+  useOnline.setState({ me: color, connected: true, notice: '', held: null });
   showRoom(room);
 }
 
@@ -225,6 +252,8 @@ function enterAsViewer(room: RoomView) {
 
 /** Drop everything about the room and go back to the menu. */
 function forget(notice: string) {
+  dropSeat(sessionStorage.getItem(SESSION_KEY));
+  useChat.getState().clear();
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(WATCH_KEY);
   socket?.disconnect();
@@ -238,6 +267,7 @@ function forget(notice: string) {
     busy: false,
     notice,
     watchable: null,
+    held: heldSeat() === null ? null : useOnline.getState().held,
     turnEndsAt: null,
     startsAt: null,
     pausedUntil: null,
@@ -255,6 +285,29 @@ async function resume(token: string) {
     if (socket?.connected) setTimeout(() => void resume(token), 5000);
   }
   useOnline.setState({ busy: false });
+}
+
+/** How often to look for a seat again while the server cannot be reached. */
+const LOOK_AGAIN_MS = 5000;
+
+/**
+ * Look for the seat this browser had when it was closed. Goes straight back to it, unless that would
+ * take it from another tab or interrupt something. Then the menu offers it.
+ */
+async function findHeldSeat(invite: string) {
+  const token = heldSeat();
+  if (token === null) return;
+  lookers++;
+  const reply = await request('room:peek', { token });
+  const isBusy = isInRoom() || useOnline.getState().busy;
+  if (reply.ok && !isBusy) {
+    const { code, connected } = reply.data;
+    const invitedElsewhere = invite !== '' && invite.trim().toUpperCase() !== code;
+    useOnline.setState({ held: code });
+    if (!connected && !invitedElsewhere && !useGame.getState().game) useOnline.getState().rejoin();
+  } else if (!reply.ok && reply.error === 'NOT_FOUND') dropSeat(token);
+  else if (!reply.ok && !isBusy) setTimeout(() => void findHeldSeat(invite), LOOK_AGAIN_MS);
+  doneLooking();
 }
 
 /** Return to a match after a refresh or a lost connection. */
@@ -364,6 +417,13 @@ async function command<K extends RequestName>(event: K, data: RequestInput<K>) {
   useOnline.setState({ notice: reply.ok ? '' : FAILURE_TEXT[reply.error] });
 }
 
+async function speak<K extends 'chat:say' | 'chat:react'>(event: K, data: RequestInput<K>) {
+  const reply = await request(event, data);
+  if (reply.ok) return '';
+  if (reply.error === 'RATE_LIMITED') return 'That was a lot at once. Wait a few seconds.';
+  return reply.error === 'INVALID' ? "That message can't be sent." : FAILURE_TEXT[reply.error];
+}
+
 export const useOnline = create<OnlineStore>(() => ({
   room: null,
   me: null,
@@ -372,6 +432,7 @@ export const useOnline = create<OnlineStore>(() => ({
   busy: false,
   notice: '',
   watchable: null,
+  held: null,
   turnEndsAt: null,
   startsAt: null,
   pausedUntil: null,
@@ -381,14 +442,29 @@ export const useOnline = create<OnlineStore>(() => ({
   join: (code, name, gender) => openRoom('room:join', { code, name, gender }),
   quick: (name, gender, kind) => openRoom('room:quick', { name, gender, ...kind }),
   watch: openMatch,
-  restore: () => {
-    if (socket || !hasRoomToRestore()) return;
+  restore: (invite) => {
+    if (socket) return;
+    if (!hasRoomToRestore()) {
+      void findHeldSeat(invite);
+      return;
+    }
     useOnline.setState({ busy: true });
     void getSocket();
   },
+  rejoin: () => {
+    const token = heldSeat();
+    if (token === null || useOnline.getState().busy) return;
+    useOnline.setState({ busy: true, notice: '' });
+    sessionStorage.setItem(SESSION_KEY, token);
+    // Without a connection yet, connecting is what resumes.
+    if (socket?.connected) void resume(token);
+    else void getSocket();
+  },
+  dismissHeld: () => useOnline.setState({ held: null }),
   leave: () => {
     // Wait for the answer so the seat is given up before the connection closes.
     const leaving = request('room:leave', {});
+    dropSeat(sessionStorage.getItem(SESSION_KEY));
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(WATCH_KEY);
     void Promise.race([leaving, new Promise((r) => setTimeout(r, 1000))]).then(() => forget(''));
@@ -401,4 +477,6 @@ export const useOnline = create<OnlineStore>(() => ({
   setPaused: (paused) => void command('room:pause', { paused }),
   handOver: () => void command('game:away', {}),
   back: () => void command('game:back', {}),
+  say: (text) => speak('chat:say', { text }),
+  react: (reaction) => speak('chat:react', { reaction }),
 }));

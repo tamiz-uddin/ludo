@@ -44,7 +44,7 @@ export function Token({ color, token, placement, movable }: TokenProps) {
   const group = useRef<Group>(null);
   const body = useRef<Mesh>(null);
   const ring = useRef<Mesh>(null);
-  const hop = useRef({ id: 0, time: 0, step: 0, start: new Vector3() });
+  const hop = useRef({ id: 0, time: 0, step: 0, start: new Vector3(), offset: [0, 0] });
   /** A captured token tumbling back to its yard, or null. */
   const flight = useRef<{ from: Vector3; time: number } | null>(null);
   const farFrames = useRef(0);
@@ -91,15 +91,22 @@ export function Token({ color, token, placement, movable }: TokenProps) {
 
     const state = useGame.getState();
     const { pending, settle } = state;
-    if (pending?.kind === 'move' && pending.move.color === color && pending.move.token === token) {
+    const move = pending?.kind === 'move' && pending.move.color === color ? pending.move : null;
+    if (pending && move && (move.token === token || move.pairedWith === token)) {
+      const isPair = move.pairedWith !== null;
+      const layout = selectLayout(state);
       if (hop.current.id !== pending.id) {
-        hop.current = { id: pending.id, time: 0, step: 0, start: position.clone().setY(TOP) };
+        // A pair keeps side by side on the way. A token alone goes to the middle of each square.
+        const [x, z] = layout.spot(color, token, move.from);
+        const offset = isPair ? [placement.x - x, placement.z - z] : [0, 0];
+        hop.current = { id: pending.id, time: 0, step: 0, start: position.clone().setY(TOP), offset };
         entry.current = DROP_SECONDS;
         flight.current = null;
       }
       hop.current.time += delta;
 
-      const stops = selectLayout(state).route(color, token, pending.move.from, pending.move.to);
+      const [dx, dz] = hop.current.offset as [number, number];
+      const stops = layout.route(color, token, move.from, move.to).map(([x, z]) => [x + dx, z + dz] as const);
       const progress = seconds === 0 ? stops.length : hop.current.time / seconds;
       const step = Math.min(Math.floor(progress), stops.length - 1);
       const t = Math.min(progress - step, 1);
@@ -108,18 +115,20 @@ export function Token({ color, token, placement, movable }: TokenProps) {
       const [px, pz] = previous ? [previous.x, previous.z] : stops[step - 1]!;
       const lift = Math.sin(t * Math.PI);
       position.set(MathUtils.lerp(px, x, t), TOP + lift * 0.62, MathUtils.lerp(pz, z, t));
-      scale.setScalar(MathUtils.damp(scale.x, 1, 12, delta));
+      scale.setScalar(MathUtils.damp(scale.x, isPair ? placement.scale : 1, 12, delta));
       lean(piece, x - px, z - pz, Math.cos(t * Math.PI) * 0.28);
       stretch(shape, 1 + lift * 0.14 - Math.max(0, 1 - t / 0.25) * 0.2);
       landed.current = WOBBLE_SECONDS;
 
       const done = progress >= stops.length;
-      if (step > hop.current.step || done) play('hop');
+      // The last of a pair to be drawn ends the move, so that the other has already arrived.
+      const isLast = token === Math.max(move.token, move.pairedWith ?? -1);
+      if (isLast && (step > hop.current.step || done)) play('hop');
       if (step > hop.current.step) emit({ kind: 'ripple', at: [px, pz], hex, size: 0.9 });
       hop.current.step = step;
       if (done) {
         land(1.7);
-        settle(pending.id);
+        if (isLast) settle(pending.id);
       }
       invalidate();
       return;

@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_RULES, SIX_PLAYER_RULES, rollFrom } from '@ludo/engine';
 import type { BoardSize, Color, Rules } from '@ludo/engine';
 import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
-import type { GameUpdate, Gender, RoomList, RoomView } from '@ludo/protocol';
+import type { ChatMessage, ChatReaction, GameUpdate, Gender, RoomList, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 import type { Outcome } from './leaderboard.ts';
@@ -33,6 +33,8 @@ export interface Entry {
 export interface RegistryHooks {
   onState: (code: string, view: RoomView) => void;
   onUpdate: (code: string, update: GameUpdate) => void;
+  onMessage: (code: string, message: ChatMessage) => void;
+  onReaction: (code: string, reaction: ChatReaction) => void;
   onViewersDone: (code: string) => void;
   /** The person with this token now has another seat. */
   onSeat: (token: string, color: Color) => void;
@@ -75,6 +77,8 @@ export class Registry {
       rollDie: (game) => rollFrom(game, randomInt(2 ** 32) / 2 ** 32),
       onState: (view) => this.hooks.onState(code, view),
       onUpdate: (update) => this.hooks.onUpdate(code, update),
+      onMessage: (message) => this.hooks.onMessage(code, message),
+      onReaction: (reaction) => this.hooks.onReaction(code, reaction),
       onSwapped: (a, b) => this.swap(room, a, b),
       onRemoved: (color) => this.forget(room, color),
       onViewersDone: () => this.hooks.onViewersDone(code),

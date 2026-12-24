@@ -1,6 +1,6 @@
 import { BOARDS, DEFAULT_RULES, SIX_PLAYER_RULES } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
-import type { GameUpdate, RoomView } from '@ludo/protocol';
+import type { ChatMessage, GameUpdate, RoomView } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../../server/config.ts';
 import { RequestError } from '../../server/errors.ts';
@@ -12,6 +12,7 @@ const { turnMs, offlineTurnMs, lobbyGraceMs, emptyRoomMs, pauseMs } = DEFAULT_CO
 function setup(...dice: number[]) {
   const updates: GameUpdate[] = [];
   const removed: Color[] = [];
+  const said: ChatMessage[] = [];
   let last: RoomView | undefined;
   const onClosed = vi.fn();
   const onViewersDone = vi.fn();
@@ -20,6 +21,8 @@ function setup(...dice: number[]) {
     rollDie: () => dice.shift() ?? 1,
     onState: (view) => (last = view),
     onUpdate: (update) => updates.push(update),
+    onMessage: (message) => said.push(message),
+    onReaction: () => {},
     onSwapped: () => {},
     onRemoved: (color) => removed.push(color),
     onViewersDone,
@@ -29,7 +32,7 @@ function setup(...dice: number[]) {
   room.join('A');
   room.join('B');
   const seat = (color: Color) => room.view().seats.find((s) => s.color === color);
-  return { room, updates, removed, onClosed, onViewersDone, onWon, seat, lastState: () => last! };
+  return { room, updates, removed, said, onClosed, onViewersDone, onWon, seat, lastState: () => last! };
 }
 
 function refused(code: string, run: () => void) {
@@ -113,6 +116,8 @@ describe('team games', () => {
       rollDie: () => 1,
       onState: () => {},
       onUpdate: () => {},
+      onMessage: () => {},
+      onReaction: () => {},
       onSwapped: (a: Color, b: Color) => void swaps.push([a, b]),
       onRemoved: () => {},
       onViewersDone: () => {},
@@ -178,6 +183,8 @@ describe('quick match', () => {
       rollDie: () => 1,
       onState: () => {},
       onUpdate: () => {},
+      onMessage: () => {},
+      onReaction: () => {},
       onSwapped: () => {},
       onRemoved: (color: Color) => removed.push(color),
       onViewersDone: () => {},
@@ -471,6 +478,8 @@ describe('six seats', () => {
       rollDie: () => 1,
       onState: () => {},
       onUpdate: () => {},
+      onMessage: () => {},
+      onReaction: () => {},
       onSwapped: () => {},
       onRemoved: () => {},
       onViewersDone: () => {},
@@ -580,6 +589,8 @@ describe('results for the leaderboard', () => {
       rollDie: () => 1,
       onState: () => {},
       onUpdate: () => {},
+      onMessage: () => {},
+      onReaction: () => {},
       onSwapped: () => {},
       onRemoved: () => {},
       onViewersDone: () => {},
@@ -645,5 +656,16 @@ describe('results for the leaderboard', () => {
       outcome('B', true),
       outcome('C', false),
     ]);
+  });
+});
+
+describe('chat', () => {
+  it('reaches everyone, and keeps the latest for people who come later', () => {
+    const { room, said } = setup();
+    for (let i = 1; i <= 60; i++) room.say('red', `Message ${i}`);
+    room.react('yellow', '🔥');
+    expect(said).toHaveLength(60);
+    expect(room.history).toHaveLength(50);
+    expect(room.history.at(-1)).toEqual({ id: 60, color: 'red', name: 'A', text: 'Message 60' });
   });
 });

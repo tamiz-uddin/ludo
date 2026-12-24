@@ -104,6 +104,15 @@ A player has 10 seconds to roll or move before it is done for them, or 5 while o
 while they are offline, a bot plays for them until they come back. They can also hand their turns to the bot at once from
 the menu. It then plays until they press I'm back, even if their connection drops in between.
 
+A browser keeps the secret for its seat in local storage, so someone who closes the tab or the browser goes straight back to
+their match when they open the site again. If the seat is open in another tab, or the link is for another room, the menu
+offers to rejoin instead. The seat lasts as long as the room: until they leave for good, the server restarts, or nobody has
+been connected for five minutes. In the lobby it is given up after a minute, or five seconds in a quick match.
+
+Players can send messages and reactions, in the lobby and during the game. Viewers see them but cannot write. The last 50
+messages are kept with the room, in memory only, and are never logged. Each connection can send five at once, then one every
+two seconds. Anyone can mute a player on their own device. Nothing filters what people write, also not in quick matches.
+
 The host of a room can pause the game from the menu. Nobody can roll or move, bots included, until the host resumes it. The
 player whose turn it is then gets their whole time again. If the host leaves for good, the next host can resume. A pause ends
 by itself after 10 minutes, so nobody is left waiting. Quick matches have no host, so they cannot be paused.
@@ -165,13 +174,17 @@ front of Nginx, set up Nginx's `real_ip` module too, or the limits per visitor w
 - The four start squares and four stars are safe: no captures, and tokens of any colour can share them.
 - Reaching home needs an exact roll.
 - Play continues until every place is decided.
-- Two tokens of one colour on any other square are a pair. Opponents cannot land there, so a pair cannot be captured.
-- Optional: opponents cannot pass a pair on an unsafe square either.
+- Two tokens of one colour on any other square are a pair. They are locked, and move together by half of a 2, 4 or 6, until
+  they reach a safe square or the home column. A third token there moves alone.
+- Opponents cannot pass a pair, not even with a pair of their own. Pairs on safe squares do not stop anyone.
+- Only a pair can capture a pair. A lone token can land on one, but nothing happens, and it cannot go on until the pair has.
+- The rule for pairs can be turned off. Then tokens always move alone, and opponents can pass a pair but not land on it.
 
 Two against two is a separate game type for four players. Partners sit opposite each other: red with yellow, and green
 with blue. It changes these rules:
 
-- Partners cannot capture each other. They can share any square, and two tokens there are a pair even if one is from each.
+- Partners cannot capture each other. They can share any square, and two tokens there are a pair even if one is from each. Such a
+  pair is not locked, since neither partner could move it.
 - A player whose tokens are all home keeps their turn, and rolls and moves for their partner.
 - The first pair with all eight tokens home wins, and the game ends there.
 

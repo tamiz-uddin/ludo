@@ -8,7 +8,12 @@ export interface Rules {
   tokensToFinish: (typeof FINISHES)[number];
   /** Partners sit opposite each other and win together. Needs the board for four, with all its colours. */
   teams: boolean;
-  /** Opponents cannot pass a pair on an unsafe square. They can never land on one. */
+  /**
+   * A pair on an unsafe square is locked. Its two tokens move together, by half of an even roll, until
+   * they reach a safe square. Opponents cannot pass it, and only another pair can capture it. A lone
+   * token can land on it, but nothing happens, and it waits there until the pair has gone.
+   * Without this rule, tokens always move alone and nobody can land on a pair, but anyone can pass.
+   */
   blocks: boolean;
   /** A third consecutive six ends the turn without a move. */
   threeSixesForfeit: boolean;
@@ -23,7 +28,7 @@ export interface Rules {
 export const DEFAULT_RULES: Readonly<Rules> = {
   tokensToFinish: 4,
   teams: false,
-  blocks: false,
+  blocks: true,
   threeSixesForfeit: true,
   bonusOnCapture: true,
   bonusOnHome: true,
@@ -76,6 +81,8 @@ export interface TokenRef {
 export interface Move extends TokenRef {
   readonly from: number;
   readonly to: number;
+  /** The other token of a locked pair, which makes the same move. Otherwise null. */
+  readonly pairedWith: number | null;
   readonly captures: readonly TokenRef[];
 }
 

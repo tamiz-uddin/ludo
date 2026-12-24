@@ -78,7 +78,7 @@ test.describe('with reduced motion', () => {
       await page.getByLabel(`${color} player`).selectOption('person');
     }
     await page.getByText('Rules', { exact: true }).first().click();
-    await page.getByLabel('Opponents cannot pass two matching tokens').check();
+    await page.getByLabel('Pairs move together, and nobody can pass them').check();
     await page.getByRole('button', { name: 'Start game' }).click();
     await expect(page.locator('header li')).toHaveCount(4);
 
@@ -140,6 +140,30 @@ test('the only token that can move goes by itself', async ({ page }) => {
   });
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('Yellow to roll', { timeout: 15_000 });
+});
+
+test('a pair moves together, by half the roll', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('ludo.local.v1')) return;
+    const yard = [-1, -1, -1, -1];
+    const game = {
+      rules: { blocks: true },
+      players: ['red', 'yellow'],
+      tokens: { red: [10, 10, -1, -1], green: [], yellow: yard, blue: [] },
+      current: 'red',
+      phase: 'move',
+      die: 4,
+    };
+    const names = { red: 'Red', green: 'Green', yellow: 'Yellow', blue: 'Blue' };
+    const seats = { red: 'person', yellow: 'person' };
+    sessionStorage.setItem('ludo.local.v1', JSON.stringify({ game, names, seats }));
+  });
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('status')).toContainText('Yellow to roll', { timeout: 15_000 });
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ludo.local.v1')!));
+  expect(saved.game.tokens.red).toEqual([12, 12, -1, -1]);
+  expect(errors).toEqual([]);
 });
 
 test('tapping the dice rolls it', async ({ page }) => {

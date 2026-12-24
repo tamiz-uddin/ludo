@@ -112,6 +112,13 @@ describe('the only move', () => {
     expect(waiting(3, [4, 10, -1, -1])).toBeNull();
   });
 
+  it('is a pair, when nothing else can move', () => {
+    expect(waiting(4, [10, 10, -1, -1])).toBe(0);
+    expect(waiting(4, [10, 10, 30, -1])).toBeNull();
+    // Together on a star, but free to go apart.
+    expect(waiting(4, [8, 8, -1, -1])).toBeNull();
+  });
+
   it('skips tokens that cannot use the roll', () => {
     expect(waiting(5, [54, 10, 56, -1])).toBe(1);
   });

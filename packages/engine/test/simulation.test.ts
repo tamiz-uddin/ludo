@@ -30,7 +30,8 @@ function problem(state: GameState): string | null {
         return `${color} has a token at ${progress}`;
       }
       const square = ringIndex(board, color, progress);
-      if (square === null || board.safe.has(square)) continue;
+      // With blocks, a lone token can wait on a pair's square.
+      if (state.rules.blocks || square === null || board.safe.has(square)) continue;
       if (!sideOf(state, color).includes(owner.get(square) ?? color)) {
         return `opponents share square ${square}`;
       }
