@@ -6,9 +6,9 @@ import type { Color, Rules } from '@ludo/engine';
 import { GENDERS, randomName } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { saveName, savedName } from '../lib/name.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import type { Genders, Names, Seat, Seats } from '../lib/players.ts';
+import { saveGender, saveName, savedGender, savedName } from '../lib/profile.ts';
 import { DEFAULT_GENDERS, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Expander } from './Expander.tsx';
@@ -27,7 +27,7 @@ export function SetupForm() {
   });
   const [names, setNames] = useState<Names>({ red: '', green: '', yellow: '', blue: '' });
   const [genders, setGenders] = useState<Genders>(DEFAULT_GENDERS);
-  // After the first render, because the server knows neither the saved name nor the random ones.
+  // After the first render, because the server knows neither what is saved nor the random names.
   useEffect(() => {
     // The first seat is the owner's until they change it.
     const fresh = [savedName() || randomName()];
@@ -37,6 +37,7 @@ export function SetupForm() {
       COLORS.forEach((color, i) => (filled[color] ||= fresh[i]!));
       return filled;
     });
+    setGenders((chosen) => ({ ...chosen, [COLORS[0]]: savedGender() ?? chosen[COLORS[0]] }));
   }, []);
 
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
@@ -110,7 +111,7 @@ export function SetupForm() {
                     value={names[color]}
                     onChange={(e) => {
                       setNames({ ...names, [color]: e.target.value });
-                      // Guests share the device, so only the first person's name is kept.
+                      // Guests share the device, so only the first person's choices are kept.
                       if (color === owner) saveName(e.target.value);
                     }}
                     onFocus={(e) => e.target.select()}
@@ -123,7 +124,10 @@ export function SetupForm() {
                       label={`${label} is a`}
                       name={`gender-${color}`}
                       value={genders[color]}
-                      onChange={(gender) => setGenders({ ...genders, [color]: gender })}
+                      onChange={(gender) => {
+                        setGenders({ ...genders, [color]: gender });
+                        if (color === owner) saveGender(gender);
+                      }}
                     />
                   </div>
                 )}

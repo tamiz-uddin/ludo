@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { saveName, savedName } from '../lib/name.ts';
+import { saveGender, saveName, savedGender, savedName } from '../lib/profile.ts';
 
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -17,6 +17,14 @@ it('remembers a typed name, and forgets it once cleared', () => {
   expect(savedName()).toBe('Asha');
   saveName('  ');
   expect(savedName()).toBe('');
+});
+
+it('remembers man or woman, and ignores anything else', () => {
+  expect(savedGender()).toBeNull();
+  saveGender('woman');
+  expect(savedGender()).toBe('woman');
+  localStorage.setItem('ludo.gender', 'damaged');
+  expect(savedGender()).toBeNull();
 });
 
 it('cuts a damaged name to a length the server accepts', () => {

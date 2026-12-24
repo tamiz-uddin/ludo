@@ -6,8 +6,8 @@ import { CODE_LENGTH, randomName } from '@ludo/protocol';
 import type { Gender } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { saveName, savedName } from '../lib/name.ts';
 import { useOnline } from '../lib/online.ts';
+import { saveGender, saveName, savedGender, savedName } from '../lib/profile.ts';
 import { Expander } from './Expander.tsx';
 import { GenderField } from './GenderField.tsx';
 import { PublicRooms } from './PublicRooms.tsx';
@@ -23,9 +23,12 @@ export function OnlineForm({ invite }: { invite: string }) {
   const quick = useOnline((s) => s.quick);
   const watch = useOnline((s) => s.watch);
   const [name, setName] = useState('');
-  // After the first render, because the server knows neither the saved name nor the random one.
-  useEffect(() => setName((typed) => typed || savedName() || randomName()), []);
   const [gender, setGender] = useState<Gender>('man');
+  // After the first render, because the server knows neither what is saved nor the random name.
+  useEffect(() => {
+    setName((typed) => typed || savedName() || randomName());
+    setGender((chosen) => savedGender() ?? chosen);
+  }, []);
   const [code, setCode] = useState(invite);
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
   const [listed, setListed] = useState(false);
@@ -59,7 +62,15 @@ export function OnlineForm({ invite }: { invite: string }) {
       </label>
 
       <div>
-        <GenderField label="You are a" name="gender" value={gender} onChange={setGender} />
+        <GenderField
+          label="You are a"
+          name="gender"
+          value={gender}
+          onChange={(chosen) => {
+            setGender(chosen);
+            saveGender(chosen);
+          }}
+        />
         <p className="mt-1.5 text-sm text-muted">
           Men get actresses in their yard, and women get actors. Each capture brings a new star.
         </p>

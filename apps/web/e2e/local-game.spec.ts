@@ -203,18 +203,23 @@ test('animated turns run by keyboard, and leaving returns to setup', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('remembers the name a player typed', async ({ page }) => {
+test('remembers what a player chose for themselves', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Name for Red').fill('Asha');
+  await page.getByText('Woman', { exact: true }).click();
   await page.getByLabel('Yellow player').selectOption('person');
   await page.getByLabel('Name for Yellow').fill('Guest');
   await page.reload();
   await expect(page.getByLabel('Name for Red')).toHaveValue('Asha');
+  await expect(page.getByRole('radio', { name: 'Woman' })).toBeChecked();
   await page.getByRole('button', { name: 'Online' }).click();
   await expect(page.getByLabel('Your name')).toHaveValue('Asha');
+  await expect(page.getByRole('radio', { name: 'Woman' })).toBeChecked();
+  await page.getByText('Man', { exact: true }).click();
   await page.getByLabel('Your name').fill('Bela');
   await page.reload();
   await expect(page.getByLabel('Name for Red')).toHaveValue('Bela');
+  await expect(page.getByRole('radio', { name: 'Man', exact: true })).toBeChecked();
 });
 
 test('a bot can take over from the menu, and give the turns back', async ({ page }) => {
