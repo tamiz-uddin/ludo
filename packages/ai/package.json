@@ -9,6 +9,7 @@
     "arena": "node scripts/arena.ts",
     "train": "node scripts/train.ts",
     "pack-weights": "node scripts/pack.ts",
+    "unpack-weights": "node scripts/unpack.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

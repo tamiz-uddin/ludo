@@ -41,6 +41,16 @@ The expert has separate weights for team games and for the board for six. To tra
     pnpm --filter @ludo/ai pack-weights /path/to/six.bin six
     pnpm --filter @ludo/ai arena expert hard 100 6
 
+A GPU plays about 70 times as many games. `packages/ai/gpu` has the same rules, network and training in Python with JAX, for
+a GPU machine such as Google Colab. Its files work with `pack-weights`. After changing the rules or the network, change
+them there too, and check that both sides agree before training:
+
+    cd packages/ai
+    node scripts/cases.ts /tmp/cases.json
+    python gpu/check.py /tmp/cases.json
+    pnpm unpack-weights /tmp/solo.bin      # continue from the weights in the app
+    python gpu/train.py /tmp/solo.bin solo --minutes 10
+
 The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
 
 In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard, `Space` or `R` rolls and `1` to `4`
