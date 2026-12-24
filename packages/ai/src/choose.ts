@@ -61,7 +61,7 @@ export interface BotOptions {
 export function chooseMove(state: GameState, level: Level, options: BotOptions = {}): number {
   const moves = legalMoves(state);
   if (moves.length === 0) throw new Error('There is no move to choose');
-  if (level === 'easy') return easy(moves, options.random ?? Math.random);
+  if (level === 'easy') return easy(state, moves, options.random ?? Math.random);
   if (level === 'medium') return medium(state, moves);
 
   const limits = options.limits ?? DEFAULT_LIMITS;

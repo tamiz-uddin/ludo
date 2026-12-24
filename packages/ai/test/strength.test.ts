@@ -5,8 +5,15 @@ import { bot } from './bots.ts';
 // Seeds are fixed, so these always play the same games. The arena script runs larger samples. Each
 // file runs on its own thread, so the slow ones are kept apart.
 describe('strength', () => {
-  it('medium beats easy', () => {
-    expect(winRate(bot('medium'), bot('easy'), { from: 1, count: 100 })).toBeGreaterThan(0.8);
+  // Easy should lose to medium, but not every time, or the step between them is too big.
+  it.each([
+    ['two players', 2, {}],
+    ['four players', 4, {}],
+    ['teams', 4, { teams: true }],
+  ] as const)('medium beats easy, but not always, with %s', { timeout: 30_000 }, (_, players, rules) => {
+    const rate = winRate(bot('medium'), bot('easy'), { from: 1, count: 200 }, players, rules);
+    expect(rate).toBeGreaterThan(0.65);
+    expect(rate).toBeLessThan(0.92);
   });
 
   // Hard wins about 59% here, so this needs hundreds of games to tell from luck.

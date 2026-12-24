@@ -2,8 +2,16 @@ import { YARD, applyMove, boardOf, legalMoves, ringIndex } from '@ludo/engine';
 import type { GameState, Move } from '@ludo/engine';
 import { captureRisk } from './evaluate.ts';
 
-/** Moves at random, but takes about half of its chances to capture. */
-export function easy(moves: readonly Move[], random: () => number): number {
+/**
+ * How often the easy bot plays the medium bot's move. On the board for four, a bot that only moves
+ * at random loses nearly every game to medium. With this, medium wins about four in five. Six
+ * players have more luck in their game, so there random moves are close enough.
+ */
+const GOOD_MOVES = { 4: 0.7, 6: 0 } as const;
+
+/** Often plays well. Otherwise moves at random, but takes about half of its chances to capture. */
+export function easy(state: GameState, moves: readonly Move[], random: () => number): number {
+  if (random() < GOOD_MOVES[state.board]) return medium(state, moves);
   const captures = moves.filter((m) => m.captures.length > 0);
   const options = captures.length > 0 && random() < 0.5 ? captures : moves;
   return options[Math.floor(random() * options.length)]!.token;
