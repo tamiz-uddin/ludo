@@ -14,7 +14,8 @@ import { joined, tinted } from './geometry.ts';
 
 const IVORY = '#fffaf0';
 const BRASS = '#edbd62';
-const ROUND = 40;
+/** Sides of each round part. Sixteen tokens are drawn twice a frame, so this is kept low. */
+const ROUND = 26;
 /** Nearly fills a square, so tokens are easy to see on a phone. */
 const SIZE = 1.12;
 
@@ -30,6 +31,7 @@ const WAIST = [
 ] as const;
 
 const HEAD = { radius: 0.275, squash: 0.86, y: 0.74 };
+const HEAD_STEPS = 11;
 /** The head is cut flat here to hold the medallion, which faces the player. */
 const MEDALLION = 0.19;
 const CUT = Math.asin(MEDALLION / HEAD.radius);
@@ -37,13 +39,13 @@ const CROWN = HEAD.y + Math.cos(CUT) * HEAD.radius * HEAD.squash;
 
 function waist(): BufferGeometry {
   const curve = new SplineCurve(WAIST.map(([r, y]) => new Vector2(r, y)));
-  return new LatheGeometry(curve.getPoints(22), ROUND);
+  return new LatheGeometry(curve.getPoints(12), ROUND);
 }
 
 function head(): BufferGeometry {
   const bottom = Math.PI * 0.86;
-  const points = Array.from({ length: 19 }, (_, i) => {
-    const angle = bottom + ((CUT - bottom) * i) / 18;
+  const points = Array.from({ length: HEAD_STEPS + 1 }, (_, i) => {
+    const angle = bottom + ((CUT - bottom) * i) / HEAD_STEPS;
     return new Vector2(
       Math.sin(angle) * HEAD.radius,
       HEAD.y + Math.cos(angle) * HEAD.radius * HEAD.squash,
@@ -53,7 +55,7 @@ function head(): BufferGeometry {
 }
 
 function ring(radius: number, tube: number, y: number): BufferGeometry {
-  return new TorusGeometry(radius, tube, 12, ROUND).rotateX(Math.PI / 2).translate(0, y, 0);
+  return new TorusGeometry(radius, tube, 8, ROUND).rotateX(Math.PI / 2).translate(0, y, 0);
 }
 
 function polygon(points: readonly (readonly [number, number])[]): Shape {
@@ -74,8 +76,8 @@ function build(color: Color): BufferGeometry {
     depth: 0.012,
     bevelSize: 0.006,
     bevelThickness: 0.006,
-    bevelSegments: 2,
-    curveSegments: 20,
+    bevelSegments: 1,
+    curveSegments: 10,
   });
   return joined([
     // A pale foot, so a token stands out on squares of its own colour.

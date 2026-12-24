@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { useOnline } from '../lib/online.ts';
+import { getReady } from '../lib/pwa.ts';
 import { keepLocalGame } from '../lib/saved.ts';
 import { loadSettings } from '../lib/settings.ts';
 import { useGame } from '../lib/store.ts';
@@ -24,6 +25,8 @@ export function App() {
     useOnline.getState().restore();
     return keepLocalGame();
   }, []);
+
+  useEffect(() => getReady(() => import('./scene/Scene.tsx').then((m) => m.prepareScene())), []);
 
   if (playing) return <GameView />;
   if (inRoom) return isPublic ? <QuickLobby /> : <Lobby />;

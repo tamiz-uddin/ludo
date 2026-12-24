@@ -4,6 +4,7 @@ import {
   loadSettings,
   reportFps,
   selectLow,
+  selectSharpness,
   useSettings,
 } from '../lib/settings.ts';
 
@@ -15,7 +16,7 @@ beforeEach(() => {
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => data.set(key, value),
   });
-  useSettings.setState({ sound: true, graphics: 'auto', slow: false });
+  useSettings.setState({ sound: true, graphics: 'auto', slow: false, verySlow: false });
   reportFps(60);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -52,5 +53,37 @@ describe('settings', () => {
     expect(low()).toBe(true);
     changeSettings({ graphics: 'high' });
     expect(low()).toBe(false);
+  });
+
+  it('makes the picture coarser if lighter graphics are still rough', () => {
+    const sharpness = () => selectSharpness(useSettings.getState());
+    const sharp = [sharpness()];
+    for (let i = 0; i < 4; i++) {
+      reportFps(20);
+      sharp.push(sharpness());
+    }
+    expect(sharp).toEqual([2, 2, 1.5, 1.5, 1]);
+  });
+
+  it('remembers a slow device for a week', () => {
+    vi.useFakeTimers();
+    reportFps(20);
+    reportFps(20);
+    const reopen = () => {
+      useSettings.setState({ slow: false });
+      loadSettings();
+      return low();
+    };
+    vi.advanceTimersByTime(6 * 24 * 60 * 60_000);
+    expect(reopen()).toBe(true);
+    vi.advanceTimersByTime(2 * 24 * 60 * 60_000);
+    expect(reopen()).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('starts light on a phone with little memory', () => {
+    vi.stubGlobal('navigator', { deviceMemory: 2 });
+    loadSettings();
+    expect(low()).toBe(true);
   });
 });

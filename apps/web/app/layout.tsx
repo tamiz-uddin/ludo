@@ -5,6 +5,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Ludo',
   description: 'A 3D Ludo game for two to four players',
+  appleWebApp: { capable: true, title: 'Ludo', statusBarStyle: 'black' },
 };
 
 export const viewport: Viewport = { themeColor: '#12312e', viewportFit: 'cover' };

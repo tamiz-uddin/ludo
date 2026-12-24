@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { playToEnd } from './play.ts';
 
 /** Fail a test on any uncaught error or console error. */
 function collectErrors(page: Page): string[] {
@@ -7,24 +8,6 @@ function collectErrors(page: Page): string[] {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   return errors;
-}
-
-/** Play to the end using only the on-screen buttons. Returns how many were pressed. */
-function playToEnd(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    let presses = 0;
-    while (!document.querySelector('#results-title')) {
-      const button = document.querySelector<HTMLButtonElement>(
-        'section[aria-label="Turn"] button:not([aria-disabled="true"])',
-      );
-      if (button) {
-        button.click();
-        presses++;
-      }
-      await new Promise(requestAnimationFrame);
-    }
-    return presses;
-  });
 }
 
 test.describe('with reduced motion', () => {

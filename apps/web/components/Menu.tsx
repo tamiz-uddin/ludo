@@ -113,11 +113,16 @@ export function Menu() {
       <button
         ref={button}
         type="button"
+        aria-label="Menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="surface min-h-11 rounded-xl px-4 text-sm font-semibold transition-transform active:scale-95"
+        className="surface grid min-h-11 min-w-11 place-items-center rounded-xl text-sm font-semibold transition-transform active:scale-95 sm:px-4"
       >
-        Menu
+        <span className="hidden sm:block">Menu</span>
+        {/* Upright phones need the room for the players' names. */}
+        <svg aria-hidden viewBox="0 0 20 20" className="size-5 stroke-current stroke-2 sm:hidden" strokeLinecap="round">
+          <path d="M3 5h14M3 10h14M3 15h14" />
+        </svg>
       </button>
       {open && (
         <div className="surface absolute top-full right-0 z-20 mt-2 w-64 origin-top-right animate-unfold space-y-3 rounded-2xl p-4">

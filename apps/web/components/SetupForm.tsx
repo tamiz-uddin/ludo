@@ -91,7 +91,7 @@ export function SetupForm() {
                   onChange={(e) =>
                     setPicked({ ...picked, [color]: e.target.value as Seat | 'none' })
                   }
-                  className={`field min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 shrink-0' : 'flex-1'}`}
+                  className={`field min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 grow min-[23rem]:grow-0' : 'flex-1'}`}
                 >
                   {!teams && <option value="none">Not playing</option>}
                   <option value="person">Person</option>
@@ -115,7 +115,8 @@ export function SetupForm() {
                       if (color === owner) saveName(e.target.value);
                     }}
                     onFocus={(e) => e.target.select()}
-                    className="field w-0 min-w-0 flex-1 animate-fade px-3 py-2.5 placeholder:text-muted"
+                    // On the narrowest phones the name goes on a line of its own, below the seat.
+                    className="field ml-25 w-[calc(100%-6.25rem)] animate-fade px-3 py-2.5 placeholder:text-muted min-[23rem]:ml-0 min-[23rem]:w-0 min-[23rem]:min-w-0 min-[23rem]:flex-1"
                   />
                 )}
                 {seats[color] === 'person' && (
@@ -145,7 +146,7 @@ export function SetupForm() {
       </Expander>
 
       {/* Stays in reach on screens too short for the whole form. */}
-      <div className="sticky bottom-3 z-10">
+      <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10">
         <button
           type="submit"
           disabled={!ready}

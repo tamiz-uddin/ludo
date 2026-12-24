@@ -1,8 +1,8 @@
 import type { Color } from '@ludo/engine';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { MathUtils, SRGBColorSpace, TextureLoader } from 'three';
-import type { Mesh, MeshLambertMaterial, Texture } from 'three';
+import { DataTexture, MathUtils, SRGBColorSpace, Texture } from 'three';
+import type { Mesh, MeshLambertMaterial } from 'three';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 import { starFor } from '../../lib/stars.ts';
 import { DEFAULT_GENDERS, selectLayout, useGame } from '../../lib/store.ts';
@@ -13,23 +13,44 @@ import { MAX_DELTA, easeOut, timing } from './motion.ts';
 
 const FADE_SECONDS = 0.9;
 
-const loader = new TextureLoader();
-const loading = new Map<string, Promise<Texture>>();
+/** Enough for the four yards' old, current and next photos. A long game shows over a hundred. */
+const KEPT = 12;
+/** Photos in the order they were last asked for. */
+const photos = new Map<string, Promise<Texture>>();
 
-/** Load a photo once and reuse it. */
-function load(file: string): Promise<Texture> {
-  let texture = loading.get(file);
-  if (!texture) {
-    texture = loader.loadAsync(`/board/${file}`).then((loaded) => {
-      loaded.colorSpace = SRGBColorSpace;
-      loaded.anisotropy = 8;
-      return loaded;
-    });
-    // Try again next time if this fails.
-    texture.catch(() => loading.delete(file));
-    loading.set(file, texture);
-  }
+/** Stands in until a photo arrives, so the graphics card can get ready for one. */
+const BLANK = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+BLANK.colorSpace = SRGBColorSpace;
+BLANK.needsUpdate = true;
+
+/** Unpacked away from the main thread, so a new photo does not interrupt the animation. */
+async function fetchPhoto(file: string): Promise<Texture> {
+  const response = await fetch(`/board/${file}`);
+  if (!response.ok) throw new Error(`No photo at ${file}`);
+  const texture = new Texture(await createImageBitmap(await response.blob()));
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  // Pictures unpacked this way cannot be turned over on the way in, so read them upside down.
+  texture.flipY = false;
+  texture.repeat.y = -1;
+  texture.offset.y = 1;
+  texture.needsUpdate = true;
   return texture;
+}
+
+/** Load a photo once and reuse it while it is one of the latest. */
+function load(file: string): Promise<Texture> {
+  const photo = photos.get(file) ?? fetchPhoto(file);
+  photos.delete(file);
+  photos.set(file, photo);
+  // Try again next time if this fails.
+  photo.catch(() => photos.get(file) === photo && photos.delete(file));
+  for (const [oldest, texture] of photos) {
+    if (photos.size <= KEPT) break;
+    photos.delete(oldest);
+    void texture.then((t) => t.dispose()).catch(() => {});
+  }
+  return photo;
 }
 
 /** The photo in a player's yard. When it changes, the new one settles over the old one. */
@@ -52,10 +73,9 @@ export function YardPhoto({ color }: { color: Color }) {
       if (!current || !old.current || !top.current) return;
       const below = old.current.material as MeshLambertMaterial;
       const above = top.current.material as MeshLambertMaterial;
-      const replacing = above.map !== null && above.map !== texture;
+      const replacing = above.map !== BLANK && above.map !== texture;
       below.map = above.map;
       above.map = texture;
-      below.needsUpdate = above.needsUpdate = true;
       top.current.visible = true;
       age.current = replacing && timing().hop > 0 ? 0 : FADE_SECONDS;
       if (replacing) {
@@ -96,12 +116,12 @@ export function YardPhoto({ color }: { color: Color }) {
     <group position={[x, TOP, z]} rotation-x={-Math.PI / 2}>
       <mesh ref={old} position-z={0.004} visible={false} receiveShadow>
         <planeGeometry args={[PHOTO_SIZE, PHOTO_SIZE]} />
-        <meshLambertMaterial />
+        <meshLambertMaterial map={BLANK} />
       </mesh>
       {/* First of the see-through things, or it would cover the rings and ripples behind its centre. */}
       <mesh ref={top} position-z={0.008} renderOrder={-1} visible={false} receiveShadow>
         <planeGeometry args={[PHOTO_SIZE, PHOTO_SIZE]} />
-        <meshLambertMaterial transparent />
+        <meshLambertMaterial map={BLANK} transparent />
       </mesh>
     </group>
   );

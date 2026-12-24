@@ -45,7 +45,7 @@ function facing(value: number): Quaternion {
 let shape: BufferGeometry | null = null;
 
 /** The die and its pips as one shape. */
-function dieShape(): BufferGeometry {
+export function dieShape(): BufferGeometry {
   if (shape) return shape;
   const pips = Object.entries(PIPS).flatMap(([face, spots]) => {
     const value = Number(face);

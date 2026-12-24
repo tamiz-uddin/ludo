@@ -2,27 +2,61 @@
 
 import { COLORS, legalMoves, moverOf } from '@ludo/engine';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Group, Vector3 } from 'three';
 import { FOV } from '../../lib/camera.ts';
-import { selectLow, useSettings } from '../../lib/settings.ts';
+import { selectSharpness, useSettings } from '../../lib/settings.ts';
 import { selectCanAct, selectLayout, useGame } from '../../lib/store.ts';
 import { DIE_REACH, tappedToken } from '../../lib/taps.ts';
 import { Board, TOP } from './Board.tsx';
 import { BoardCamera } from './BoardCamera.tsx';
 import { NamePlate } from './NamePlate.tsx';
-import { Die } from './Die.tsx';
+import { Die, dieShape } from './Die.tsx';
 import { Effects } from './Effects.tsx';
 import { Halo } from './Halo.tsx';
 import { Lighting } from './Lighting.tsx';
 import { Token } from './Token.tsx';
 import { TurnGlow } from './TurnGlow.tsx';
+import { tableShadow, wood, yardGlow } from './textures.ts';
+import { tokenShape } from './tokenShape.ts';
 import { YardPhoto } from './YardPhoto.tsx';
 
+/** Make the shapes and textures ahead of time, with a pause after each so the menu stays smooth. */
+export async function prepareScene() {
+  const jobs = [dieShape, wood, tableShadow, yardGlow, ...COLORS.map((c) => () => tokenShape(c))];
+  for (const job of jobs) {
+    job();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+}
+
 /** Draw a frame whenever the game changes. Otherwise nothing moves, which saves battery. */
-function WakeOnChange() {
+function WakeOnChange({ ready }: { ready: boolean }) {
   const invalidate = useThree((s) => s.invalidate);
-  useEffect(() => useGame.subscribe(() => invalidate()), [invalidate]);
+  useEffect(() => {
+    if (!ready) return;
+    invalidate();
+    return useGame.subscribe(() => invalidate());
+  }, [ready, invalidate]);
+  return null;
+}
+
+/** Start drawing after this long, even if the graphics card is not ready. */
+const WARM_UP_MS = 3000;
+
+/**
+ * Lets the graphics card get ready in the background, which would otherwise freeze the page as the
+ * board appears. It goes last in the scene, to include everything before it.
+ */
+function WarmUp({ onReady }: { onReady: () => void }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    const timer = setTimeout(onReady, WARM_UP_MS);
+    gl.compileAsync(scene, camera).then(onReady, onReady);
+    return () => clearTimeout(timer);
+  }, [gl, scene, camera, onReady]);
   return null;
 }
 
@@ -97,20 +131,22 @@ function Pieces() {
 }
 
 export function Scene() {
-  const low = useSettings(selectLow);
+  const sharpness = useSettings(selectSharpness);
+  const [ready, setReady] = useState(false);
+  const begin = useCallback(() => setReady(true), []);
   const stage = useRef<Group>(null);
   return (
     <Canvas
       flat
       shadows="percentage"
-      frameloop="demand"
-      dpr={low ? 1 : [1, 2]}
+      frameloop={ready ? 'demand' : 'never'}
+      dpr={[1, sharpness]}
       camera={{ fov: FOV, position: [0, 30, 9] }}
       aria-label="Ludo board. Every move is also available as a button."
       role="img"
     >
       <BoardCamera />
-      <WakeOnChange />
+      <WakeOnChange ready={ready} />
       <Lighting />
       <group ref={stage}>
         <Board />
@@ -121,6 +157,7 @@ export function Scene() {
         <Pieces />
         <Effects stage={stage} />
       </group>
+      <WarmUp onReady={begin} />
     </Canvas>
   );
 }

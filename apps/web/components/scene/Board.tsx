@@ -46,6 +46,12 @@ function inlayShape(): BufferGeometry {
   return new ShapeGeometry(hollowSquare(8.29, 8.2, 0.34), 10).rotateX(-Math.PI / 2);
 }
 
+/** Sharp enough to zoom into, without filling a phone's memory. */
+function pictureSize(low: boolean): number {
+  if (low) return 1024;
+  return window.matchMedia('(pointer: coarse)').matches ? 1536 : 2048;
+}
+
 /** The printed board in a walnut frame with a brass inlay. The print is one flat picture. */
 export const Board = memo(function Board() {
   const low = useSettings(selectLow);
@@ -53,7 +59,7 @@ export const Board = memo(function Board() {
   const frame = useMemo(frameShape, []);
   const inlay = useMemo(inlayShape, []);
   const picture = useMemo(() => {
-    const texture = new CanvasTexture(paintBoard(low ? 1024 : 2048, layout));
+    const texture = new CanvasTexture(paintBoard(pictureSize(low), layout));
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = low ? 2 : 8;
     return texture;

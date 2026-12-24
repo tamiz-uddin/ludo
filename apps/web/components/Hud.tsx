@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE, TEAMS } from '../lib/players.ts';
 import { starFor } from '../lib/stars.ts';
+import { selectLow, useSettings } from '../lib/settings.ts';
 import { botFor, selectCanAct, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
@@ -51,7 +52,7 @@ function PlayerChip({ color }: { color: Color }) {
   return (
     <li
       aria-current={active || undefined}
-      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl p-2 md:max-w-60 md:flex-1 md:gap-3 md:pr-3 wide:max-w-none"
+      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl p-1.5 sm:p-2 md:max-w-60 md:flex-1 md:gap-3 md:pr-3 wide:max-w-none"
     >
       {/* Lights up on this player's turn. Fading a layer is smoother than changing its shadow. */}
       <span
@@ -69,7 +70,9 @@ function PlayerChip({ color }: { color: Color }) {
           width={48}
           height={48}
           draggable={false}
-          className="size-10 animate-pop rounded-lg object-cover md:size-12 short:size-10"
+          // Offline, a photo may not have been saved yet.
+          onError={(event) => (event.currentTarget.style.visibility = 'hidden')}
+          className="size-9 animate-pop min-[23rem]:size-10 rounded-lg object-cover md:size-12 short:size-10"
           style={{ boxShadow: `0 0 0 2px ${hex}` }}
         />
         <Badge color={color} className="absolute -right-1.5 -bottom-1.5 size-5 rounded-md" />
@@ -79,7 +82,7 @@ function PlayerChip({ color }: { color: Color }) {
           {name}
           {you && <span className="sr-only"> (you)</span>}
         </span>
-        <span className="block text-xs text-muted short:truncate">
+        <span className="block truncate text-xs text-muted md:whitespace-normal short:truncate">
           {[...notes, region].join(', ')}
           <span className="sr-only">, </span>
           <span className="sr-only">{home}/4 home</span>
@@ -420,6 +423,7 @@ function Controls() {
 /** Everything around the board. The scene is passed in as children. */
 export function Hud({ children }: { children: ReactNode }) {
   const game = useGame((s) => s.game)!;
+  const low = useSettings(selectLow);
   return (
     <>
       <header className="min-w-0 p-3 pr-0 wide:pr-3">
@@ -435,8 +439,15 @@ export function Hud({ children }: { children: ReactNode }) {
       </div>
       <Controls />
       <div className="relative col-span-2 row-start-3 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
-        {/* Fade the edges, so the board's shadow and falling pieces do not end at a hard line. */}
-        <div className="h-full mask-y-from-96% wide:mask-x-from-97% wide:mask-y-from-100%">{children}</div>
+        {/*
+          Fade the edges, so the board's shadow and falling pieces do not end at a hard line. It costs
+          an extra pass over every frame, so slow devices go without.
+        */}
+        <div
+          className={`h-full ${low ? '' : 'mask-y-from-96% wide:mask-x-from-97% wide:mask-y-from-100%'}`}
+        >
+          {children}
+        </div>
         <ControlBanner />
         {game.phase === 'over' && <Results />}
       </div>

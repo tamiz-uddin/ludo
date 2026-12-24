@@ -36,15 +36,28 @@ In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard
 move a token, or `Tab` shows the same choices as buttons. When only one token can move,
 it moves by itself. Drag the board to turn it, pull it up or down from
 the top or bottom to tilt it, and pinch or scroll to zoom. The menu has sound and graphics settings.
-Automatic graphics switches to the fastest setting when the opening sweep or two dice rolls in a row run below 35 frames a second.
-
-The fastest setting drops shadows, reflections and most particles. Players whose device asks for reduced motion
-get no animations at all.
+Automatic graphics drops shadows, reflections and most particles when the opening sweep or two dice rolls in a row run
+below 35 frames a second, and makes the picture coarser if that is not enough. It remembers a slow device for a week, and
+starts light on phones with 2 GB of memory or less. The fastest setting does all of this from the start. Players whose
+device asks for reduced motion get no animations at all.
 
 A local game survives a refresh, but not closing the tab.
 
 Every player sees the board with their own yard at the bottom left and all the pictures upright. On a shared device it
 is the first person's yard, and viewers see red at the top left.
+
+## Installing and playing offline
+
+Over HTTPS the game can be installed: Chrome and Edge show an Install app button in the menu, and on an iPhone it is Add
+to Home Screen in Safari's Share menu. After the first visit it also opens without a connection, for games on one device.
+Online play always needs one.
+
+`apps/web/server/service-worker.js` runs in the browser and does the saving. It keeps the scripts of the current build,
+and each photo and sound once it has been used. An installed app saves all the photos and sounds, about 4.5 MB, unless
+the phone is set to save data. A new build is used at the next visit, and never swaps files under a game being played.
+None of this runs under `pnpm dev`.
+
+Browsers keep photos, sounds and icons for 30 days. To replace a picture sooner, give the new one a different file name.
 
 ## Board photos
 
@@ -96,7 +109,8 @@ The server needs Git, Node.js 22.18 or newer, pnpm, PM2 and Nginx. In the projec
     pm2 save
     pm2 startup      # prints a command to run, so the app returns after a reboot
 
-Then set your domain in a copy of `deploy/nginx.conf`, following the steps at the top of it.
+Then set your domain in a copy of `deploy/nginx.conf`, following the steps at the top of it. It also keeps copies of the
+scripts, photos and sounds, so Nginx can answer for them by itself.
 
 To update:
 

@@ -5,6 +5,7 @@
 import { createServer } from 'node:http';
 import { readConfig } from './config.ts';
 import { attachGameServer, isGameRequest } from './game.ts';
+import { SERVICE_WORKER_PATH, buildServiceWorker, sendServiceWorker } from './serviceWorker.ts';
 
 const dev = process.argv.includes('--dev');
 // React and Next.js read this as they load, so it has to be set before importing them.
@@ -16,16 +17,26 @@ const config = readConfig(process.env);
 // Next.js listens for every WebSocket on the server it is given, and can close ones
 // it does not know. Giving it a stand-in means it only sees the ones meant for it.
 const nextUpgrades = createServer();
+const dir = `${import.meta.dirname}/..`;
 const app = next({
   dev,
-  dir: `${import.meta.dirname}/..`,
+  dir,
   port: config.port,
   httpServer: nextUpgrades,
 });
 await app.prepare();
 const handle = app.getRequestHandler();
 
-const http = createServer((req, res) => void handle(req, res));
+// Not in development, where saved copies would hide changes.
+const serviceWorker = dev
+  ? null
+  : await buildServiceWorker(dir, process.env.NEXT_DIST_DIR || '.next');
+
+const http = createServer((req, res) => {
+  if (serviceWorker !== null && req.url === SERVICE_WORKER_PATH) {
+    sendServiceWorker(req, res, serviceWorker);
+  } else void handle(req, res);
+});
 const game = attachGameServer(http, config);
 http.on('upgrade', (req, socket, head) => {
   if (isGameRequest(req)) return;

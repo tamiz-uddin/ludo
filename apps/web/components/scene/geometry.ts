@@ -1,6 +1,6 @@
 import { Color, Float32BufferAttribute } from 'three';
 import type { BufferGeometry } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * Give a shape one colour, stored in its points so shapes can be joined. Metal parts are marked by
@@ -18,7 +18,10 @@ export function tinted(geometry: BufferGeometry, hex: string, metal = false): Bu
   return flat;
 }
 
-/** Join shapes into one, so the graphics card draws them in a single step. */
+/**
+ * Join shapes into one, so the graphics card draws them in a single step. Points that triangles
+ * share are stored once, which leaves far fewer to work out in each frame.
+ */
 export function joined(parts: BufferGeometry[]): BufferGeometry {
-  return mergeGeometries(parts);
+  return mergeVertices(mergeGeometries(parts));
 }
