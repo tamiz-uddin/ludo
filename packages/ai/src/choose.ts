@@ -41,7 +41,9 @@ export function chooseMove(state: GameState, level: Level, options: BotOptions =
   if (level === 'medium') return medium(state, moves);
 
   const limits = options.limits ?? DEFAULT_LIMITS;
-  if (level === 'hard') return search(state, (s) => evaluate(s, HARD_WEIGHTS), limits);
+  // The expert has only learned full games on the board for four.
+  const known = state.board === 4 && state.rules.tokensToFinish === 4;
+  if (level === 'hard' || !known) return search(state, (s) => evaluate(s, HARD_WEIGHTS), limits);
   const { teams } = state.rules;
   const network = (experts[teams ? 'team' : 'solo'] ??= new Network(unpackWeights(teams)));
   return search(state, (s) => network.scores(s), limits);

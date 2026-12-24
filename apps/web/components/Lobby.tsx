@@ -2,6 +2,7 @@
 
 import { LEVELS } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
+import { BOARDS } from '@ludo/engine';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
@@ -14,7 +15,8 @@ export function Lobby() {
   const connected = useOnline((s) => s.connected);
   const notice = useOnline((s) => s.notice);
   const { setBot, setListed, start, takeSeat, leave } = useOnline.getState();
-  const { teams } = room.rules;
+  const { teams, tokensToFinish } = room.rules;
+  const forSix = room.board === 6;
   const isHost = room.host === me;
   const host = room.seats.find((s) => s.color === room.host);
 
@@ -42,7 +44,7 @@ export function Lobby() {
       )}
 
       <h2 className="mt-9 mb-3 font-semibold">Players</h2>
-      <SeatList teams={teams}>
+      <SeatList teams={teams} colors={BOARDS[room.board].colors}>
         {(color) => {
           const seat = room.seats.find((s) => s.color === color);
           const { label } = PLAYER_STYLE[color];
@@ -51,7 +53,7 @@ export function Lobby() {
             <li className="surface flex min-h-14 items-center gap-3 rounded-xl px-3 py-2">
               <Badge color={color} />
               <span className="sr-only">{label}:</span>
-              {isHost && (!seat || isBot) ? (
+              {isHost && !forSix && (!seat || isBot) ? (
                 <select
                   aria-label={`${label} seat`}
                   value={seat?.bot ?? 'open'}
@@ -100,6 +102,12 @@ export function Lobby() {
           );
         }}
       </SeatList>
+      {forSix && (
+        <p className="mt-3 text-sm text-muted">
+          Two to six people can play. The first with {tokensToFinish === 4 ? 'all four' : 'two'} tokens
+          home wins.
+        </p>
+      )}
       {teams && (
         <p className="mt-3 text-sm text-muted">
           Change seats to choose your partner. Bots take any seats left empty.

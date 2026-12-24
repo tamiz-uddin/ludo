@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: '/',
     name: 'Ludo',
     short_name: 'Ludo',
-    description: 'A 3D Ludo game for two to four players',
+    description: 'A 3D Ludo game for two to six players',
     lang: 'en-AU',
     start_url: '/',
     scope: '/',

@@ -1,6 +1,5 @@
 'use client';
 
-import { COLORS } from '@ludo/engine';
 import { useEffect, useRef, useState } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { GRAPHICS, changeSettings, useSettings } from '../lib/settings.ts';
@@ -51,6 +50,7 @@ function HandOver({ onDone }: { onDone: () => void }) {
   const online = useGame((s) => s.remote !== null);
   const over = useGame((s) => s.game?.phase === 'over');
   const seats = useGame((s) => s.seats);
+  const players = useGame((s) => s.game?.players);
   const names = useGame((s) => s.names);
   const resting = useGame((s) => s.away);
   const me = useOnline((s) => s.me);
@@ -62,7 +62,7 @@ function HandOver({ onDone }: { onDone: () => void }) {
     ? me !== null && !awayOnline
       ? [me]
       : []
-    : COLORS.filter((color) => seats[color] === 'person');
+    : (players ?? []).filter((color) => seats[color] === 'person');
   return people
     .filter((color) => !resting.includes(color))
     .map((color) => (
@@ -80,6 +80,28 @@ function HandOver({ onDone }: { onDone: () => void }) {
         Let a bot play for {people.length === 1 ? 'me' : names[color]}
       </button>
     ));
+}
+
+/** The room's creator can stop the game for everyone. Strangers in a quick match have nobody in charge. */
+function Pause({ onDone }: { onDone: () => void }) {
+  const isHost = useOnline((s) => s.room !== null && !s.room.isPublic && s.room.host === s.me);
+  const over = useGame((s) => s.game?.phase === 'over');
+  const paused = useOnline((s) => s.pausedUntil !== null);
+  const connected = useOnline((s) => s.connected);
+  if (!isHost || over) return null;
+  return (
+    <button
+      type="button"
+      disabled={!connected}
+      className="key-quiet w-full px-3 py-2.5"
+      onClick={() => {
+        useOnline.getState().setPaused(!paused);
+        onDone();
+      }}
+    >
+      {paused ? 'Resume game' : 'Pause game'}
+    </button>
+  );
 }
 
 /** Settings and the way out, tucked away to leave room for the board. */
@@ -125,7 +147,7 @@ export function Menu() {
         </svg>
       </button>
       {open && (
-        <div className="surface absolute top-full right-0 z-20 mt-2 w-64 origin-top-right animate-unfold space-y-3 rounded-2xl p-4">
+        <div className="surface absolute top-full right-0 z-20 mt-2 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto overscroll-contain origin-top-right animate-unfold space-y-3 rounded-2xl p-4">
           <label className="flex items-center justify-between py-1">
             Sound
             <input
@@ -152,6 +174,7 @@ export function Menu() {
               ))}
             </select>
           </label>
+          <Pause onDone={() => setOpen(false)} />
           <HandOver onDone={() => setOpen(false)} />
           <Leave />
         </div>

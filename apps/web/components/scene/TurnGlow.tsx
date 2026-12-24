@@ -7,14 +7,17 @@ import { TOP } from './Board.tsx';
 import { MAX_DELTA, timing } from './motion.ts';
 import { yardGlow } from './textures.ts';
 
-/** The yard's 6 squares take up 420 of the picture's 512 pixels. */
-const SIZE = (6 * 512) / 420;
+/** The lit frame takes up 420 of the picture's 512 pixels. */
+const PICTURE = 512 / 420;
 
 /** A lit frame that glides to the yard of whoever plays next. */
 export function TurnGlow() {
   const mesh = useRef<Mesh>(null);
   const placed = useRef(false);
   const invalidate = useThree((s) => s.invalidate);
+  const { photo } = useGame(selectLayout);
+  // Around a whole square yard, or just outside a round photo.
+  const size = (photo.round ? photo.size + 0.26 : 6) * PICTURE;
 
   useFrame((_, frameDelta) => {
     const state = useGame.getState();
@@ -38,8 +41,8 @@ export function TurnGlow() {
 
   return (
     <mesh ref={mesh} position-y={TOP + 0.012} rotation-x={-Math.PI / 2}>
-      <planeGeometry args={[SIZE, SIZE]} />
-      <meshBasicMaterial map={yardGlow()} transparent depthWrite={false} />
+      <planeGeometry args={[size, size]} />
+      <meshBasicMaterial map={yardGlow(photo.round)} transparent depthWrite={false} />
     </mesh>
   );
 }

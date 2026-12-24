@@ -1,11 +1,11 @@
 import type { Color } from '@ludo/engine';
-import { applyMove, applyRoll, createGame, dieChances } from '@ludo/engine';
+import { applyMove, applyRoll, createGame, dieChances, perColor } from '@ludo/engine';
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
 import { DEFAULT_GENDERS, selectCanAct, selectOnlyMove, useGame, selectLayout } from '../lib/store.ts';
 
-const names = { red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
+const names = { ...perColor(() => ''), red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
 const store = () => useGame.getState();
 
 /** Make the next secure random numbers produce these die values. */
@@ -280,6 +280,15 @@ describe('restore', () => {
     const game = { ...createGame(['red', 'yellow']), phase: 'move' as const, die: 6 };
     useGame.getState().restore({ game, names: useGame.getState().names, seats: {} });
     expect(useGame.getState()).toMatchObject({ game, face: 6, pending: null, remote: null });
+  });
+
+  it('completes a game saved before there was a board for six', () => {
+    const { board: _, rules, ...game } = createGame(['red', 'yellow']);
+    const { tokensToFinish: __, ...oldRules } = rules;
+    const four = <T,>({ red, green, yellow, blue }: Record<Color, T>) => ({ red, green, yellow, blue });
+    const old = { ...game, rules: oldRules, tokens: four(game.tokens), captures: four(game.captures) };
+    useGame.getState().restore({ game: old as never, names, seats: {} });
+    expect(useGame.getState().game).toEqual(createGame(['red', 'yellow']));
   });
 });
 

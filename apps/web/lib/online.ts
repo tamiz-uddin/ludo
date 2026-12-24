@@ -1,6 +1,6 @@
 import type { Level } from '@ludo/ai';
-import { COLORS } from '@ludo/engine';
-import type { Color, Rules } from '@ludo/engine';
+import { perColor } from '@ludo/engine';
+import type { BoardSize, Color, Rules } from '@ludo/engine';
 import type {
   ClientEvents,
   ErrorCode,
@@ -17,7 +17,7 @@ import type {
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { PLAYER_STYLE } from './players.ts';
-import type { Genders, Names, Seats } from './players.ts';
+import type { Genders, Seats } from './players.ts';
 import { DEFAULT_GENDERS, useGame } from './store.ts';
 
 type GameSocket = Socket<ServerEvents, ClientEvents>;
@@ -61,10 +61,21 @@ interface OnlineStore {
   turnEndsAt: number | null;
   /** When a quick match starts, by this device's clock. */
   startsAt: number | null;
-  create: (name: string, gender: Gender, rules: Rules, listed: boolean) => Promise<void>;
+  /** When a paused game carries on by itself, by this device's clock. Null when it is not paused. */
+  pausedUntil: number | null;
+  create: (
+    name: string,
+    gender: Gender,
+    rules: Rules,
+    options: { board: BoardSize; listed: boolean },
+  ) => Promise<void>;
   join: (code: string, name: string, gender: Gender) => Promise<void>;
   /** Play with strangers. */
-  quick: (name: string, gender: Gender, teams: boolean) => Promise<void>;
+  quick: (
+    name: string,
+    gender: Gender,
+    kind: { board: BoardSize; teams: boolean },
+  ) => Promise<void>;
   /** Watch a match without playing. */
   watch: (code: string) => Promise<void>;
   /** Go back to the seat or match this tab already had, if any. */
@@ -77,6 +88,8 @@ interface OnlineStore {
   takeSeat: (color: Color) => void;
   start: () => void;
   toLobby: () => void;
+  /** Stop the game for everyone, or carry on. Only the host can. */
+  setPaused: (paused: boolean) => void;
   /** Let a bot play this player's turns until `back`. */
   handOver: () => void;
   back: () => void;
@@ -157,7 +170,7 @@ function refresh() {
     if (useGame.getState().remote) useGame.getState().leave();
     return;
   }
-  const names = Object.fromEntries(COLORS.map((c) => [c, PLAYER_STYLE[c].label])) as Names;
+  const names = perColor((c) => PLAYER_STYLE[c].label);
   const seats: Seats = {};
   const genders: Genders = { ...DEFAULT_GENDERS };
   for (const seat of room.seats) {
@@ -173,7 +186,11 @@ function refresh() {
     seats,
     genders,
     deal: room.deal,
-    inControl: me !== null && connected && !room.seats.find((s) => s.color === me)?.away,
+    inControl:
+      me !== null &&
+      connected &&
+      room.pauseMs === null &&
+      !room.seats.find((s) => s.color === me)?.away,
     request: {
       roll: (seq) => request('game:roll', { seq }),
       move: (seq, token) => request('game:move', { seq, token }),
@@ -182,7 +199,12 @@ function refresh() {
 }
 
 function showRoom(room: RoomView) {
-  useOnline.setState({ room, turnEndsAt: endsAt(room.turnMs), startsAt: endsAt(room.startMs) });
+  useOnline.setState({
+    room,
+    turnEndsAt: endsAt(room.turnMs),
+    startsAt: endsAt(room.startMs),
+    pausedUntil: endsAt(room.pauseMs),
+  });
   refresh();
 }
 
@@ -215,6 +237,7 @@ function forget(notice: string) {
     watchable: null,
     turnEndsAt: null,
     startsAt: null,
+    pausedUntil: null,
   });
 }
 
@@ -326,11 +349,12 @@ export const useOnline = create<OnlineStore>(() => ({
   watchable: null,
   turnEndsAt: null,
   startsAt: null,
+  pausedUntil: null,
 
-  create: (name, gender, rules, listed) =>
-    openRoom('room:create', { name, gender, rules, listed }),
+  create: (name, gender, rules, options) =>
+    openRoom('room:create', { name, gender, rules, ...options }),
   join: (code, name, gender) => openRoom('room:join', { code, name, gender }),
-  quick: (name, gender, teams) => openRoom('room:quick', { name, gender, teams }),
+  quick: (name, gender, kind) => openRoom('room:quick', { name, gender, ...kind }),
   watch: openMatch,
   restore: () => {
     if (socket || !hasRoomToRestore()) return;
@@ -349,6 +373,7 @@ export const useOnline = create<OnlineStore>(() => ({
   takeSeat: (color) => void command('room:seat', { color }),
   start: () => void command('room:start', {}),
   toLobby: () => void command('room:lobby', {}),
+  setPaused: (paused) => void command('room:pause', { paused }),
   handOver: () => void command('game:away', {}),
   back: () => void command('game:back', {}),
 }));

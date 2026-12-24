@@ -1,7 +1,7 @@
 'use client';
 
-import { COLORS } from '@ludo/engine';
-import type { Color } from '@ludo/engine';
+import { BOARDS } from '@ludo/engine';
+import type { BoardSize, Color } from '@ludo/engine';
 import type { LiveMatch, OpenRoom, RoomList } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -10,11 +10,13 @@ import { PLAYER_STYLE } from '../lib/players.ts';
 
 function Row({
   title,
+  board,
   colors,
   detail,
   children,
 }: {
   title: string;
+  board: BoardSize;
   /** Seats that are taken. */
   colors: readonly Color[];
   detail: string;
@@ -26,7 +28,7 @@ function Row({
         <p className="truncate font-semibold">{title}</p>
         <p className="flex items-center gap-2 text-sm text-muted">
           <span aria-hidden className="flex gap-1">
-            {COLORS.map((color) => (
+            {BOARDS[board].colors.map((color) => (
               <span
                 key={color}
                 className="size-2.5 rounded-full border border-line"
@@ -72,8 +74,9 @@ export function PublicRooms({
             <Row
               key={room.code}
               title={room.hostName}
+              board={room.board}
               colors={room.taken}
-              detail={`${room.teams ? '2 vs 2, ' : ''}${room.taken.length} of ${COLORS.length} seats taken${room.quick ? ', starts by itself' : ''}`}
+              detail={`${room.teams ? '2 vs 2, ' : ''}${room.taken.length} of ${room.board} seats taken${room.quick ? ', starts by itself' : ''}`}
             >
               <button
                 type="button"
@@ -92,6 +95,7 @@ export function PublicRooms({
               <Row
                 key={match.code}
                 title={names}
+                board={match.board}
                 colors={match.players.map((p) => p.color)}
                 detail={[
                   match.teams ? '2 vs 2, playing now' : 'Playing now',

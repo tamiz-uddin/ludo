@@ -1,3 +1,4 @@
+import type { BoardSize } from '@ludo/engine';
 import { CanvasTexture, DataTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
 function painted(size: number, paint: (ctx: CanvasRenderingContext2D) => void): CanvasTexture {
@@ -44,16 +45,28 @@ export const wood = () =>
   });
 
 /** The soft shadow the board casts on the table. */
-export const tableShadow = () =>
-  cached('shadow', () =>
+export const tableShadow = (size: BoardSize) => ({
+  /** How wide to lay it, in squares. */
+  width: size === 4 ? 25.5 : 30,
+  texture: cached(`shadow${size}`, () =>
     painted(256, (ctx) => {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
       ctx.shadowBlur = 34;
       // Draw off the canvas, so only the blurred shadow lands on it.
       ctx.shadowOffsetX = 512;
-      ctx.fillRect(40 - 512, 40, 176, 176);
+      if (size === 4) {
+        ctx.fillRect(40 - 512, 40, 176, 176);
+        return;
+      }
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = ((i + 0.5) * Math.PI) / 3;
+        ctx.lineTo(128 - 512 + Math.cos(angle) * 92, 128 + Math.sin(angle) * 92);
+      }
+      ctx.fill();
     }),
-  );
+  ),
+});
 
 /** A bright ring with a glow in the player's colour, readable on any part of a photo. */
 export const halo = (hex: string) =>
@@ -77,16 +90,22 @@ export const halo = (hex: string) =>
     }),
   );
 
-/** A lit frame around the yard of whoever is playing. */
-export const yardGlow = () =>
-  cached('yard', () =>
+/** A lit frame around the yard of whoever is playing, or a ring around a round photo. */
+export const yardGlow = (round: boolean) =>
+  cached(`yard${round}`, () =>
     painted(512, (ctx) => {
       ctx.strokeStyle = '#fff6da';
       ctx.shadowColor = '#ffe7a6';
       ctx.lineWidth = 7;
       for (const blur of [38, 16]) {
         ctx.shadowBlur = blur;
-        ctx.strokeRect(46, 46, 420, 420);
+        if (!round) ctx.strokeRect(46, 46, 420, 420);
+        else {
+          ctx.lineWidth = 12;
+          ctx.beginPath();
+          ctx.arc(256, 256, 210, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
     }),
   );

@@ -1,10 +1,13 @@
-import { COLORS, HOME, ringIndex } from '@ludo/engine';
+import { BOARDS, COLORS, ringIndex } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
 import { layoutFor } from '../lib/layout.ts';
 import type { Point } from '../lib/layout.ts';
+import type { Color } from '@ludo/engine';
 import { createGame } from '@ludo/engine';
 
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+const { home: HOME } = BOARDS[4];
 
 describe.each(COLORS)('board layout seen by %s', (near) => {
   const { ring, route, spot, yardCentre } = layoutFor(near);
@@ -32,7 +35,7 @@ describe.each(COLORS)('board layout seen by %s', (near) => {
 
   it('agrees with the engine on shared squares', () => {
     for (const color of COLORS) {
-      for (let p = 0; p <= 50; p++) expect(spot(color, 0, p)).toEqual(ring[ringIndex(color, p)!]);
+      for (let p = 0; p <= 50; p++) expect(spot(color, 0, p)).toEqual(ring[ringIndex(BOARDS[4], color, p)!]);
     }
   });
 
@@ -76,6 +79,82 @@ describe('board layout', () => {
   });
 });
 
+describe.each(BOARDS[6].colors)('board for six seen by %s', (near) => {
+  const layout = layoutFor(near, 6);
+  const { board, ring, route, spot, homeColumn, yardCentre, yardOutline, photo, plate } = layout;
+  const { colors } = board;
+
+  /** How far a point is outside a shape, or how deep inside it when negative. */
+  const outside = (shape: readonly Point[], [x, z]: Point) => {
+    const [mx, mz] = [0, 1].map((k) => shape.reduce((sum, p) => sum + p[k]!, 0) / shape.length);
+    return Math.max(
+      ...shape.map(([ax, az], i) => {
+        const [bx, bz] = shape[(i + 1) % shape.length]!;
+        const side = (px: number, pz: number) =>
+          ((bx - ax) * (pz - az) - (bz - az) * (px - ax)) / Math.hypot(bx - ax, bz - az);
+        return -side(x, z) * Math.sign(side(mx!, mz!));
+      }),
+    );
+  };
+
+  it('puts their own yard at the bottom', () => {
+    const [x, z] = yardCentre(near);
+    expect(x).toBeCloseTo(0);
+    expect(z).toBeCloseTo(7.39, 1);
+    for (const color of colors) expect(yardCentre(color)[1]).toBeLessThanOrEqual(z + 1e-9);
+  });
+
+  it('gives everyone an unbroken path to the home, without overlapping squares', () => {
+    const all = [...ring, ...colors.flatMap(homeColumn)];
+    expect(all).toHaveLength(78 + 30);
+    all.forEach((a, i) => {
+      for (const b of all.slice(i + 1)) expect(distance(a, b)).toBeGreaterThan(0.999);
+    });
+    for (const color of colors) {
+      const path = [spot(color, 0, 0), ...route(color, 0, 0, board.home - 1)];
+      expect(path).toHaveLength(board.home);
+      // Neighbours touch by a side, or nearly by a corner where one arm meets the next.
+      path.slice(1).forEach((p, i) => expect(distance(p, path[i]!)).toBeLessThan(1.42));
+      expect(distance(path.at(-1)!, [0, 0])).toBeCloseTo(1.5 * Math.sqrt(3) + 0.5);
+    }
+  });
+
+  it('starts each colour next to its own yard', () => {
+    for (const color of colors) {
+      const away = (c: Color) => distance(yardCentre(c), spot(color, 0, 0));
+      expect([...colors].sort((a, b) => away(a) - away(b))[0]).toBe(color);
+    }
+  });
+
+  it('fits the photo, name and tokens in each yard, clear of the path', () => {
+    for (const color of colors) {
+      const yard = yardOutline(color);
+      const [x, z] = yardCentre(color);
+      expect(outside(yard, [x, z])).toBeLessThan(-photo.size / 2 - 0.1);
+      const [across, down] = [(plate.widest * plate.scale) / 2, 0.4 * plate.scale];
+      for (const side of [-across, across]) {
+        // It may reach over the frame, but not over a square.
+        const corner: Point = [x + side, z + plate.offset + down];
+        for (const at of ring) expect(distance(at, corner)).toBeGreaterThan(0.5);
+      }
+      const waiting = [0, 1, 2, 3].map((token) => spot(color, token, -1));
+      waiting.forEach((at, token) => {
+        expect(outside(yard, at)).toBeLessThan(-0.42);
+        expect(distance(at, [x, z])).toBeGreaterThan(1.2);
+        expect(at[1] + 0.44).toBeLessThan(z + plate.offset - down);
+        for (const other of waiting.slice(token + 1)) expect(distance(at, other)).toBeGreaterThan(0.9);
+      });
+    }
+  });
+
+  it('keeps finished tokens apart', () => {
+    const home = colors.flatMap((c) => [0, 1, 2, 3].map((token) => spot(c, token, board.home)));
+    home.forEach((a, i) => {
+      for (const b of home.slice(i + 1)) expect(distance(a, b)).toBeGreaterThan(0.65);
+    });
+  });
+});
+
 describe('placements', () => {
   const { placements, ring } = layoutFor('blue');
 
@@ -93,5 +172,15 @@ describe('placements', () => {
       expect(distance([p.x, p.z], ring[8]!)).toBeLessThan(0.5);
     }
     expect(placed.red[2]!.scale).toBe(1);
+  });
+
+  it('lines them up with a square that leans', () => {
+    const leaning = layoutFor('red', 6);
+    const game = createGame(BOARDS[6].colors, {}, 6);
+    const placed = leaning.placements({ ...game, tokens: { ...game.tokens, red: [8, 8, -1, -1] } });
+    const [a, b] = placed.red;
+    const slope = Math.atan2(b!.z - a!.z, b!.x - a!.x);
+    expect(slope).toBeCloseTo(leaning.tilts[8]!);
+    expect(distance([(a!.x + b!.x) / 2, (a!.z + b!.z) / 2], leaning.ring[8]!)).toBeCloseTo(0);
   });
 });

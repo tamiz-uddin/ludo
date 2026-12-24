@@ -1,10 +1,19 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { MathUtils, Vector3 } from 'three';
 import type { PerspectiveCamera } from 'three';
-import { START_DIRECTION, dragKind, dragTurn, fitView, homeTurn, restingTurn } from '../../lib/camera.ts';
+import {
+  START_DIRECTION,
+  dragKind,
+  dragTurn,
+  extentOf,
+  fitView,
+  homeTurn,
+  restingTurn,
+} from '../../lib/camera.ts';
 import type { DragKind, Spot } from '../../lib/camera.ts';
 import { reportFps } from '../../lib/settings.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { MAX_DELTA, easeInOut, timing } from './motion.ts';
 
@@ -52,6 +61,9 @@ export function BoardCamera() {
   const canvas = useThree((s) => s.gl.domElement);
   const invalidate = useThree((s) => s.invalidate);
   const aspect = useThree((s) => s.size.width / s.size.height);
+  const layout = useGame(selectLayout);
+  const extent = useMemo(() => extentOf(layout), [layout]);
+  const yards = layout.board.size;
 
   const pose = useRef<Pose>({ ...START });
   /** Where the pose is heading. */
@@ -188,7 +200,7 @@ export function BoardCamera() {
       if (kind === 'grab' || kind === 'slide') {
         const held = event.timeStamp - movedAt > 70;
         const coast = held ? 0 : MathUtils.clamp(spin, -9, 9) / COAST;
-        goal.current.turn = restingTurn(goal.current.turn + coast);
+        goal.current.turn = restingTurn(goal.current.turn + coast, yards);
         rate.current = COAST;
         invalidate();
       }
@@ -218,7 +230,7 @@ export function BoardCamera() {
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [camera, canvas, invalidate]);
+  }, [camera, canvas, invalidate, yards]);
 
   const direction = useRef(new Vector3()).current;
 
@@ -256,7 +268,7 @@ export function BoardCamera() {
     }
 
     direction.setFromSphericalCoords(1, at.polar, at.turn);
-    const fit = fitView(direction, aspect);
+    const fit = fitView(direction, aspect, extent);
     if (framing.current && timing().hop > 0) {
       // The exact fit changes abruptly as each corner becomes the widest point, so ease into it.
       // Moving back is quicker than moving in, so no corner gets cut off on the way.

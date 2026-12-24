@@ -1,7 +1,12 @@
-import type { Color } from './board.ts';
+import type { BoardSize, Color } from './board.ts';
+
+/** How many of a player's four tokens have to get home. */
+export const FINISHES = [1, 2, 4] as const;
 
 export interface Rules {
-  /** Partners sit opposite each other and win together. Needs all four colours. */
+  /** Fewer than four makes a shorter game. The other tokens then leave the board. */
+  tokensToFinish: (typeof FINISHES)[number];
+  /** Partners sit opposite each other and win together. Needs the board for four, with all its colours. */
   teams: boolean;
   /** Opponents cannot pass a pair on an unsafe square. They can never land on one. */
   blocks: boolean;
@@ -16,6 +21,7 @@ export interface Rules {
 }
 
 export const DEFAULT_RULES: Readonly<Rules> = {
+  tokensToFinish: 4,
   teams: false,
   blocks: false,
   threeSixesForfeit: true,
@@ -25,10 +31,21 @@ export const DEFAULT_RULES: Readonly<Rules> = {
   livelyDice: true,
 };
 
+/**
+ * The board for six uses these. With the usual rules a game there lasts well over an hour, because
+ * tokens are often captured before they get home. These bring it down to about 35 minutes.
+ */
+export const SIX_PLAYER_RULES: Readonly<Rules> = {
+  ...DEFAULT_RULES,
+  tokensToFinish: 2,
+  playForPlaces: false,
+};
+
 export type Phase = 'roll' | 'move' | 'over';
 
 /** Plain JSON, so it can be sent over a socket or stored as is. */
 export interface GameState {
+  readonly board: BoardSize;
   readonly rules: Readonly<Rules>;
   /** Colours in play, in turn order. */
   readonly players: readonly Color[];

@@ -1,5 +1,5 @@
 import type { Level } from '@ludo/ai';
-import { COLORS, HOME, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
+import { applyMove, applyRoll, boardOf, createGame, legalMoves, perColor } from '@ludo/engine';
 import type { Color, GameEvent, GameState, Move, Result, Rules } from '@ludo/engine';
 import type { GameUpdate } from '@ludo/protocol';
 import { create } from 'zustand';
@@ -35,7 +35,7 @@ export interface Remote {
   readonly queue: readonly GameUpdate[];
   /** A request is on its way, so further input would be refused. */
   readonly asking: boolean;
-  /** The connection is up and this player, not a stand-in bot, controls the seat. */
+  /** The connection is up, the game is not paused, and no bot is standing in for this player. */
   readonly inControl: boolean;
   readonly request: RemoteRequest;
 }
@@ -97,15 +97,14 @@ interface GameStore {
   receive: (update: GameUpdate) => void;
 }
 
-const DEFAULT_NAMES: Names = {
-  red: PLAYER_STYLE.red.label,
-  green: PLAYER_STYLE.green.label,
-  yellow: PLAYER_STYLE.yellow.label,
-  blue: PLAYER_STYLE.blue.label,
-};
+const DEFAULT_NAMES: Names = perColor((c) => PLAYER_STYLE[c].label);
 
 /** One line describing what just happened. Places mean nothing in a team game. */
-export function describe(events: readonly GameEvent[], names: Names, teams = false): string {
+export function describe(
+  events: readonly GameEvent[],
+  names: Names,
+  game: Pick<GameState, 'board' | 'rules'>,
+): string {
   const parts: string[] = [];
   for (const event of events) {
     if (event.type === 'rolled') parts.push(`${names[event.color]} rolled ${event.value}.`);
@@ -114,11 +113,11 @@ export function describe(events: readonly GameEvent[], names: Names, teams = fal
     if (event.type === 'moved') {
       const hit = [...new Set(event.move.captures.map((c) => names[c.color]))];
       if (hit.length > 0) parts.push(`${names[event.move.color]} captured ${hit.join(' and ')}!`);
-      if (event.move.to === HOME) parts.push(`${names[event.move.color]} brought a token home!`);
+      if (event.move.to === boardOf(game).home) parts.push(`${names[event.move.color]} brought a token home!`);
     }
     if (event.type === 'finished') {
       const name = names[event.color];
-      parts.push(teams ? `${name} has every token home.` : `${name} finished in place ${event.place}.`);
+      parts.push(game.rules.teams ? `${name} has every token home.` : `${name} finished in place ${event.place}.`);
     }
   }
   return parts.join(' ');
@@ -152,13 +151,14 @@ export function selectCanAct({ game, pending, seats, away, remote }: GameStore):
 }
 
 /**
- * The board as this device shows it: the player's own yard in the bottom left corner. When several
+ * The board as this device shows it, with the player's own yard nearest them. When several
  * people share a device it is the first one's, because turning the board every turn would be
  * dizzying. Viewers have no yard, so they see it with red at the top left.
  */
-export function selectLayout({ seats, remote }: GameStore): BoardLayout {
-  const near = remote ? remote.me : COLORS.find((color) => seats[color] === 'person');
-  return layoutFor(near ?? 'blue');
+export function selectLayout({ game, seats, remote }: GameStore): BoardLayout {
+  const { colors, size } = boardOf(game ?? { board: 4 });
+  const near = remote ? remote.me : colors.find((color) => seats[color] === 'person');
+  return layoutFor(near ?? colors.at(-1)!, size);
 }
 
 /** The one token a person here can move, or null if there is a choice to make. */
@@ -186,7 +186,7 @@ function replay(game: GameState, update: GameUpdate): Pending | null {
   }
 }
 
-export const DEFAULT_GENDERS: Genders = { red: 'man', green: 'man', yellow: 'man', blue: 'man' };
+export const DEFAULT_GENDERS: Genders = perColor(() => 'man');
 const newDeal = () => Math.floor(Math.random() * 100_000);
 
 export const useGame = create<GameStore>((set, get) => ({
@@ -219,7 +219,7 @@ export const useGame = create<GameStore>((set, get) => ({
     const { game } = get();
     if (!game) return;
     set({
-      game: createGame(game.players, game.rules),
+      game: createGame(game.players, game.rules, game.board),
       away: [],
       deal: newDeal(),
       pending: null,
@@ -235,8 +235,15 @@ export const useGame = create<GameStore>((set, get) => ({
 
   restore: ({ game: saved, names, seats, genders = DEFAULT_GENDERS, deal = 0 }) => {
     // A game saved by an older version may lack newer fields.
-    const fresh = createGame(saved.players, saved.rules);
-    const game: GameState = { ...fresh, ...saved, rules: fresh.rules };
+    const fresh = createGame(saved.players, saved.rules, saved.board);
+    const game: GameState = {
+      ...fresh,
+      ...saved,
+      rules: fresh.rules,
+      tokens: { ...fresh.tokens, ...saved.tokens },
+      sinceSix: { ...fresh.sinceSix, ...saved.sinceSix },
+      captures: { ...fresh.captures, ...saved.captures },
+    };
     set({
       game,
       names,
@@ -288,19 +295,19 @@ export const useGame = create<GameStore>((set, get) => ({
     set({
       pending: { ...pending, landed: true },
       face: pending.value,
-      message: describe(pending.result.events, names),
+      message: describe(pending.result.events, names, pending.result.state),
     });
   },
 
   settle: (id) => {
-    const { game, pending, names, message } = get();
+    const { pending, names, message } = get();
     if (pending?.id !== id) return;
     set({
       game: pending.result.state,
       pending: null,
       message:
         pending.kind === 'move'
-          ? describe(pending.result.events, names, game?.rules.teams)
+          ? describe(pending.result.events, names, pending.result.state)
           : message,
     });
     playNext();

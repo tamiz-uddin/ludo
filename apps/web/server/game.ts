@@ -158,20 +158,20 @@ export function attachGameServer(http: HttpServer, config: Config) {
       socket.on(event, listener as never);
     }
 
-    handle('room:create', ({ name, gender, rules, listed }) => {
+    handle('room:create', ({ name, gender, rules, board, listed }) => {
       limitEntry();
       exit();
-      return enter(registry.create({ name, gender }, rules, { listed }));
+      return enter(registry.create({ name, gender }, rules, { board, listed }));
     });
     handle('room:join', ({ code, name, gender }) => {
       limitEntry();
       exit();
       return enter(registry.join(code, { name, gender }));
     });
-    handle('room:quick', ({ name, gender, teams }) => {
+    handle('room:quick', ({ name, gender, teams, board }) => {
       limitEntry();
       exit();
-      return enter(registry.quick({ name, gender }, teams));
+      return enter(registry.quick({ name, gender }, teams, board));
     });
     handle('room:list', () => registry.publicRooms());
     handle('room:watch', ({ code }) => {
@@ -218,6 +218,11 @@ export function attachGameServer(http: HttpServer, config: Config) {
     handle('room:lobby', () => {
       const { room, color } = current();
       room.toLobby(color);
+      return null;
+    });
+    handle('room:pause', ({ paused }) => {
+      const { room, color } = current();
+      room.setPaused(color, paused);
       return null;
     });
     handle('game:roll', ({ seq }) => {

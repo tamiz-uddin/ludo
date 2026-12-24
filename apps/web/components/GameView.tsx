@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useSyncExternalStore } from 'react';
+import { useGame } from '../lib/store.ts';
 import { Hud } from './Hud.tsx';
 import { useBots } from './useBots.ts';
 import { useOnlyMove } from './useOnlyMove.ts';
@@ -23,6 +24,7 @@ export function GameView() {
   useBots();
   useOnlyMove();
   useSounds();
+  const isHexagon = useGame((s) => s.game?.board === 6);
   const supported = useSyncExternalStore(noSubscription, hasWebGL, () => true);
   if (!supported) {
     return (
@@ -35,7 +37,10 @@ export function GameView() {
     );
   }
   return (
-    <main className="grid h-dvh touch-manipulation grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_minmax(0,100vw)_auto_minmax(0,1fr)] overflow-hidden overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none wide:[--side:clamp(11rem,19vw,16rem)] wide:grid-cols-[var(--side)_minmax(min(100dvh,100vw-var(--side)-6.5rem),1fr)_minmax(6rem,11rem)] wide:grid-rows-[auto_minmax(0,1fr)]">
+    <main
+      // On an upright phone the turn panel sits right below the board, and the one for six is taller.
+      className={`${isHexagon ? '[--board:107vw]' : '[--board:100vw]'} grid h-dvh touch-manipulation grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_minmax(0,var(--board))_auto_minmax(0,1fr)] overflow-hidden overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none wide:[--side:clamp(11rem,19vw,16rem)] wide:grid-cols-[var(--side)_minmax(min(100dvh,100vw-var(--side)-6.5rem),1fr)_minmax(6rem,11rem)] wide:grid-rows-[auto_minmax(0,1fr)]`}
+    >
       <Hud>
         <Scene />
       </Hud>

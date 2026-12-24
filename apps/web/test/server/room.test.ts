@@ -1,12 +1,13 @@
-import { DEFAULT_RULES } from '@ludo/engine';
+import { DEFAULT_RULES, SIX_PLAYER_RULES } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import type { GameUpdate, RoomView } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../../server/config.ts';
 import { RequestError } from '../../server/errors.ts';
 import { Room } from '../../server/room.ts';
+import type { RoomOptions } from '../../server/room.ts';
 
-const { turnMs, offlineTurnMs, lobbyGraceMs, emptyRoomMs } = DEFAULT_CONFIG;
+const { turnMs, offlineTurnMs, lobbyGraceMs, emptyRoomMs, pauseMs } = DEFAULT_CONFIG;
 
 function setup(...dice: number[]) {
   const updates: GameUpdate[] = [];
@@ -388,6 +389,7 @@ describe('open rooms', () => {
       code: 'ABCDE',
       hostName: 'A',
       quick: false,
+      board: 4,
       teams: false,
       taken: ['red', 'yellow'],
     });
@@ -449,11 +451,134 @@ describe('viewers', () => {
         { color: 'red', name: 'A' },
         { color: 'yellow', name: 'B' },
       ],
+      board: 4,
       viewers: 0,
       teams: false,
     });
     room.setListed('red', false);
     expect(room.liveMatch()).toBeNull();
     room.close();
+  });
+});
+
+describe('six seats', () => {
+  function roomForSix(options: RoomOptions = {}) {
+    const hooks = {
+      rollDie: () => 1,
+      onState: () => {},
+      onUpdate: () => {},
+      onSwapped: () => {},
+      onRemoved: () => {},
+      onViewersDone: () => {},
+      onClosed: () => {},
+    };
+    const room = new Room('ABCDE', SIX_PLAYER_RULES, DEFAULT_CONFIG, hooks, { board: 6, ...options });
+    room.join('A');
+    room.join('B');
+    return room;
+  }
+
+  it('fill from opposite sides, and hold six people', () => {
+    const room = roomForSix();
+    expect(room.view().seats.map((s) => s.color)).toEqual(['red', 'blue']);
+    for (const name of ['C', 'D', 'E', 'F']) room.join(name);
+    refused('FULL', () => room.join('G'));
+    room.start('red');
+    expect(room.view().game).toMatchObject({
+      board: 6,
+      players: ['red', 'green', 'pink', 'blue', 'yellow', 'purple'],
+    });
+  });
+
+  it('take no bots, and a room for four has no pink or purple', () => {
+    refused('NOT_ALLOWED', () => roomForSix().setBot('red', 'pink', 'hard'));
+    const { room } = setup();
+    refused('NOT_ALLOWED', () => room.setBot('red', 'pink', 'hard'));
+    refused('NOT_ALLOWED', () => room.takeSeat('red', 'purple'));
+  });
+
+  it('play on for someone who leaves, but not in the next game', () => {
+    const room = roomForSix();
+    room.join('C');
+    room.start('red');
+    room.leave('blue');
+    expect(room.view().seats.find((s) => s.color === 'blue')?.bot).toBe('medium');
+    const game = room.view().game!;
+    (room as unknown as { game: object }).game = { ...game, phase: 'over' };
+    room.start('red');
+    expect(room.view().game!.players).toEqual(['red', 'green']);
+
+    room.leave('green');
+    (room as unknown as { game: object }).game = { ...game, phase: 'over' };
+    refused('NEED_PLAYERS', () => room.start('red'));
+    room.toLobby('red');
+    expect(room.view().seats.map((s) => s.color)).toEqual(['red']);
+  });
+
+  it('are kept apart from four in a quick match, and wait longer to fill', () => {
+    const room = roomForSix({ isPublic: true });
+    expect(room.isGathering(false)).toBe(false);
+    expect(room.isGathering(false, 6)).toBe(true);
+    expect(room.view().startMs).toBe(DEFAULT_CONFIG.quickStartMs * 3);
+  });
+});
+
+describe('pausing', () => {
+  it('stops the clock and every move, then gives a whole turn again', () => {
+    const { room, updates } = setup();
+    refused('NOT_ALLOWED', () => room.setPaused('red', true));
+    room.start('red');
+    vi.advanceTimersByTime(turnMs - 1000);
+    refused('NOT_HOST', () => room.setPaused('yellow', true));
+    room.setPaused('red', true);
+    expect(room.view()).toMatchObject({ turnMs: null, pauseMs });
+    vi.advanceTimersByTime(turnMs * 5);
+    refused('NOT_ALLOWED', () => room.play('red', room.view().seq, { kind: 'roll' }));
+    // Nothing that happens to a player starts the clock again.
+    room.handOver('red');
+    room.back('red');
+    room.setConnected('red', false);
+    room.setConnected('red', true);
+    vi.advanceTimersByTime(turnMs * 5);
+    expect(updates).toHaveLength(0);
+
+    refused('NOT_HOST', () => room.setPaused('yellow', false));
+    room.setPaused('red', false);
+    expect(room.view()).toMatchObject({ turnMs, pauseMs: null });
+    room.play('red', room.view().seq, { kind: 'roll' });
+    expect(updates).toHaveLength(1);
+  });
+
+  it('holds bots still too', () => {
+    const { room, updates } = setup();
+    room.setBot('red', 'blue', 'easy');
+    room.start('red');
+    room.handOver('red');
+    room.setPaused('red', true);
+    vi.advanceTimersByTime(turnMs * 5);
+    expect(updates).toHaveLength(0);
+    room.setPaused('red', false);
+    vi.advanceTimersByTime(turnMs);
+    expect(updates.length).toBeGreaterThan(0);
+  });
+
+  it('ends by itself, and passes to the next host', () => {
+    const { room } = setup();
+    room.start('red');
+    room.setPaused('red', true);
+    room.leave('red');
+    expect(room.view()).toMatchObject({ host: 'yellow', pauseMs });
+    vi.advanceTimersByTime(1000);
+    room.setPaused('yellow', false);
+    room.setPaused('yellow', true);
+    vi.advanceTimersByTime(pauseMs);
+    expect(room.view().pauseMs).toBeNull();
+  });
+
+  it('is not for strangers in a quick match', () => {
+    const { room } = setup();
+    room.start('red');
+    (room as unknown as { isPublic: boolean }).isPublic = true;
+    refused('NOT_ALLOWED', () => room.setPaused('red', true));
   });
 });

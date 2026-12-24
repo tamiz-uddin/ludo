@@ -18,6 +18,7 @@ export function App() {
   const playing = useGame((s) => s.game !== null);
   const inRoom = useOnline((s) => s.room !== null);
   const isPublic = useOnline((s) => s.room?.isPublic ?? false);
+  const forSix = useOnline((s) => s.room?.board === 6);
   const invite = useSyncExternalStore(noSubscription, readInvite, () => '');
 
   useEffect(() => {
@@ -27,6 +28,11 @@ export function App() {
   }, []);
 
   useEffect(() => getReady(() => import('./scene/Scene.tsx').then((m) => m.prepareScene())), []);
+
+  useEffect(() => {
+    // A head start on the bigger board. If it fails, the game loads it as usual.
+    if (forSix) import('./scene/Scene.tsx').then((m) => m.prepareScene(6)).catch(() => {});
+  }, [forSix]);
 
   if (playing) return <GameView />;
   if (inRoom) return isPublic ? <QuickLobby /> : <Lobby />;

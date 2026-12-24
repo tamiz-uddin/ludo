@@ -1,6 +1,7 @@
 'use client';
 
-import { COLORS, legalMoves, moverOf } from '@ludo/engine';
+import { BOARDS, legalMoves, moverOf } from '@ludo/engine';
+import type { BoardSize } from '@ludo/engine';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Group, Vector3 } from 'three';
@@ -22,8 +23,14 @@ import { tokenShape } from './tokenShape.ts';
 import { YardPhoto } from './YardPhoto.tsx';
 
 /** Make the shapes and textures ahead of time, with a pause after each so the menu stays smooth. */
-export async function prepareScene() {
-  const jobs = [dieShape, wood, tableShadow, yardGlow, ...COLORS.map((c) => () => tokenShape(c))];
+export async function prepareScene(board: BoardSize = 4) {
+  const jobs = [
+    dieShape,
+    wood,
+    () => tableShadow(board),
+    () => yardGlow(board === 6),
+    ...BOARDS[board].colors.map((c) => () => tokenShape(c, board)),
+  ];
   for (const job of jobs) {
     job();
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -108,7 +115,7 @@ function Pieces() {
         }}
         onPointerOut={() => (document.body.style.cursor = '')}
       >
-        <planeGeometry args={[17, 17]} />
+        <planeGeometry args={[21, 21]} />
       </mesh>
       {canRoll && <Halo color={game.current} at={layout.yardCentre(game.current)} size={1.55} />}
       {game.players.map((color) => (
@@ -135,6 +142,7 @@ export function Scene() {
   const [ready, setReady] = useState(false);
   const begin = useCallback(() => setReady(true), []);
   const stage = useRef<Group>(null);
+  const { colors } = useGame(selectLayout).board;
   return (
     <Canvas
       flat
@@ -150,7 +158,7 @@ export function Scene() {
       <Lighting />
       <group ref={stage}>
         <Board />
-        {COLORS.map((color) => (
+        {colors.map((color) => (
           <YardPhoto key={color} color={color} />
         ))}
         <TurnGlow />

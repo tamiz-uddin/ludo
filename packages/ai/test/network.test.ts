@@ -1,10 +1,12 @@
-import { HOME, createGame } from '@ludo/engine';
+import { BOARDS, createGame } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
 import { unpackWeights } from '../src/expert.ts';
 import { Network } from '../src/network.ts';
 
 const network = new Network(unpackWeights());
+
+const { home: HOME } = BOARDS[4];
 
 function position(tokens: Partial<Record<Color, number[]>>): GameState {
   const game = createGame(Object.keys(tokens) as Color[]);
@@ -41,13 +43,14 @@ describe('network', () => {
   });
 
   it('gives partners the same chance, and counts a finished one', () => {
-    const tokens = {
+    const home = {
       red: [HOME, HOME, HOME, HOME],
       green: [3, -1, -1, -1],
       yellow: [40, 30, 5, -1],
       blue: [9, -1, -1, -1],
     };
-    const game = { ...createGame(['red', 'green', 'yellow', 'blue'], { teams: true }), tokens };
+    const start = createGame(['red', 'green', 'yellow', 'blue'], { teams: true });
+    const game = { ...start, tokens: { ...start.tokens, ...home } };
     const partners = new Network(unpackWeights(true));
     const [red, green, yellow, blue] = partners.chances({ ...game, ranking: ['red'] });
     expect(red).toBe(yellow);

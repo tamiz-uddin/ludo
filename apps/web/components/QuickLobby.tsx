@@ -1,6 +1,6 @@
 'use client';
 
-import { COLORS } from '@ludo/engine';
+import { BOARDS } from '@ludo/engine';
 import { useOnline } from '../lib/online.ts';
 import { PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
@@ -27,12 +27,12 @@ export function QuickLobby() {
 
   return (
     <main className="mx-auto min-h-dvh max-w-md animate-rise px-5 py-10 sm:py-16">
-      <h1 className="text-4xl font-black tracking-tight">Quick match{teams && ', 2 vs 2'}</h1>
+      <h1 className="text-4xl font-black tracking-tight">Quick match{teams && ', 2 vs 2'}{room.board === 6 && ', 6 players'}</h1>
       <p role="status" className="mt-3 min-h-6 text-muted">
         {status}
       </p>
       <div className="mt-7">
-        <SeatList teams={teams}>
+        <SeatList teams={teams} colors={BOARDS[room.board].colors}>
           {(color) => {
             const seat = room.seats.find((s) => s.color === color);
             const { label } = PLAYER_STYLE[color];
@@ -54,7 +54,7 @@ export function QuickLobby() {
           }}
         </SeatList>
       </div>
-      {room.seats.length < COLORS.length && (
+      {room.seats.length < room.board && (
         <div className="mt-6">
           <InviteLink code={room.code} />
         </div>

@@ -21,6 +21,8 @@ export interface Config {
   quickStartMs: number;
   /** How long someone can be offline while a quick match gathers. */
   quickGraceMs: number;
+  /** Longest pause, so a host who has gone cannot leave everyone waiting. */
+  pauseMs: number;
   /** How long a room survives with nobody connected. */
   emptyRoomMs: number;
   /** Multiplies animation and bot delays. Tests use 0. */
@@ -41,6 +43,7 @@ export const DEFAULT_CONFIG: Config = {
   lobbyGraceMs: 60_000,
   quickStartMs: 10_000,
   quickGraceMs: 5_000,
+  pauseMs: 10 * 60_000,
   emptyRoomMs: 5 * 60_000,
   pace: 1,
   maxRooms: 2000,

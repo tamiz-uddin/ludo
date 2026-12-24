@@ -1,4 +1,4 @@
-import { HOME, SAFE_SQUARES, YARD, applyMove, legalMoves, ringIndex } from '@ludo/engine';
+import { YARD, applyMove, boardOf, legalMoves, ringIndex } from '@ludo/engine';
 import type { GameState, Move } from '@ludo/engine';
 import { captureRisk } from './evaluate.ts';
 
@@ -11,15 +11,16 @@ export function easy(moves: readonly Move[], random: () => number): number {
 
 /** Judges each move on its own, without considering replies. */
 export function medium(state: GameState, moves: readonly Move[]): number {
+  const board = boardOf(state);
   const scores = moves.map(({ color, token, from, to, captures }) => {
     const next = applyMove(state, token).state;
-    const fromSquare = ringIndex(color, from);
-    const toSquare = ringIndex(color, to);
+    const fromSquare = ringIndex(board, color, from);
+    const toSquare = ringIndex(board, color, to);
     let score = to / 10;
     if (from === YARD) score += 12;
-    if (to === HOME) score += 15;
+    if (to === board.home) score += 15;
     for (const hit of captures) score += 10 + state.tokens[hit.color][hit.token]! / 2;
-    if (toSquare !== null && SAFE_SQUARES.has(toSquare)) score += 6;
+    if (toSquare !== null && board.safe.has(toSquare)) score += 6;
     if (fromSquare !== null) score += captureRisk(state, color, fromSquare) * from;
     if (toSquare !== null) score -= captureRisk(next, color, toSquare) * to;
     return score;

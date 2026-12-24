@@ -1,30 +1,79 @@
-/** Colours in clockwise board order, which is also turn order. */
-export const COLORS = ['red', 'green', 'yellow', 'blue'] as const;
-export type Color = (typeof COLORS)[number];
+export type BoardSize = 4 | 6;
+
+/** Every colour there is. Each board uses its own, in its own order. */
+export const ALL_COLORS = ['red', 'green', 'yellow', 'blue', 'purple', 'pink'] as const;
+export type Color = (typeof ALL_COLORS)[number];
+
+/** A value for every colour, including those not on the board. */
+export function perColor<T>(value: (color: Color) => T): Record<Color, T> {
+  return Object.fromEntries(ALL_COLORS.map((c) => [c, value(c)])) as Record<Color, T>;
+}
 
 export const TOKENS_PER_PLAYER = 4;
 
-/** Squares on the shared outer track. */
-export const RING_SIZE = 52;
+/** Shared squares from one colour's start to the next. */
+export const SQUARES_PER_COLOR = 13;
+const HOME_COLUMN = 5;
 
 /**
- * A token's position is its progress along its own path:
+ * A token's position is its progress along its own path. On the board for four:
  *   -1      in the yard
  *   0..50   on the shared ring (0 is the colour's start square)
  *   51..55  in the colour's private home column
  *   56      home
+ * On the board for six the ring is longer, so its last square is 76 and home is 82.
  */
 export const YARD = -1;
-export const LAST_RING_PROGRESS = 50;
-export const HOME = 56;
 
-const START: Readonly<Record<Color, number>> = { red: 0, green: 13, yellow: 26, blue: 39 };
+export interface Board {
+  readonly size: BoardSize;
+  /** Clockwise, which is also turn order. */
+  readonly colors: readonly Color[];
+  /** Squares on the shared ring. */
+  readonly ringSize: number;
+  /** Progress on the last shared square before the home column. */
+  readonly lastRing: number;
+  /** Progress of a token that is home. */
+  readonly home: number;
+  /** Ring index where each colour starts. */
+  readonly start: Readonly<Partial<Record<Color, number>>>;
+  /** Ring indices where captures cannot happen. */
+  readonly safe: ReadonlySet<number>;
+}
 
-/** Ring indices where captures cannot happen: four starts and four stars. */
-export const SAFE_SQUARES: ReadonlySet<number> = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+/** `safe` lists the safe squares of one colour's stretch, counted from its start. */
+function createBoard(size: BoardSize, colors: readonly Color[], safe: readonly number[]): Board {
+  const ringSize = size * SQUARES_PER_COLOR;
+  // A token turns off one square short of its own start, and never stands on that square.
+  const lastRing = ringSize - 2;
+  const starts = colors.map((_, i) => i * SQUARES_PER_COLOR);
+  return {
+    size,
+    colors,
+    ringSize,
+    lastRing,
+    home: lastRing + HOME_COLUMN + 1,
+    start: Object.fromEntries(colors.map((color, i) => [color, starts[i]!])),
+    safe: new Set(starts.flatMap((start) => safe.map((square) => start + square))),
+  };
+}
+
+export const BOARDS: Readonly<Record<BoardSize, Board>> = {
+  4: createBoard(4, ['red', 'green', 'yellow', 'blue'], [0, 8]),
+  // Similar colours sit apart. With six players there are far more captures, so there is an extra
+  // star in each stretch. Without it, few tokens would ever get round.
+  6: createBoard(6, ['red', 'green', 'pink', 'blue', 'yellow', 'purple'], [0, 4, 8]),
+};
+
+/** The colours on the board for four. */
+export const COLORS = BOARDS[4].colors;
+
+export function boardOf({ board }: { readonly board: BoardSize }): Board {
+  return BOARDS[board];
+}
 
 /** Shared ring index for a token, or null when it is not on the ring. */
-export function ringIndex(color: Color, progress: number): number | null {
-  if (progress < 0 || progress > LAST_RING_PROGRESS) return null;
-  return (START[color] + progress) % RING_SIZE;
+export function ringIndex(board: Board, color: Color, progress: number): number | null {
+  if (progress < 0 || progress > board.lastRing) return null;
+  return (board.start[color]! + progress) % board.ringSize;
 }

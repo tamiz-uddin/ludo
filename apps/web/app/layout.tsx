@@ -4,7 +4,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Ludo',
-  description: 'A 3D Ludo game for two to four players',
+  description: 'A 3D Ludo game for two to six players',
   appleWebApp: { capable: true, title: 'Ludo', statusBarStyle: 'black' },
 };
 

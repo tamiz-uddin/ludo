@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOARDS,
   COLORS,
   RuleError,
+  SIX_PLAYER_RULES,
   applyMove,
   applyRoll,
   createGame,
@@ -44,11 +46,11 @@ describe('setup', () => {
   });
 
   it('wraps each path around the ring', () => {
-    expect(ringIndex('red', 50)).toBe(50);
-    expect(ringIndex('blue', 0)).toBe(39);
-    expect(ringIndex('blue', 13)).toBe(0);
-    expect(ringIndex('blue', 51)).toBeNull();
-    expect(ringIndex('red', -1)).toBeNull();
+    expect(ringIndex(BOARDS[4], 'red', 50)).toBe(50);
+    expect(ringIndex(BOARDS[4], 'blue', 0)).toBe(39);
+    expect(ringIndex(BOARDS[4], 'blue', 13)).toBe(0);
+    expect(ringIndex(BOARDS[4], 'blue', 51)).toBeNull();
+    expect(ringIndex(BOARDS[4], 'red', -1)).toBeNull();
   });
 });
 
@@ -108,7 +110,7 @@ describe('captures', () => {
       type: 'moved',
       move: { captures: [{ color: 'yellow', token: 0 }] },
     });
-    expect(result.state.captures).toEqual({ red: 1, green: 0, yellow: 0, blue: 0 });
+    expect(result.state.captures).toMatchObject({ red: 1, green: 0, yellow: 0, blue: 0 });
   });
 
   it('cannot touch a pair, but can pass it', () => {
@@ -209,6 +211,74 @@ describe('finishing', () => {
       { players: ['red', 'green', 'yellow'], rules: { playForPlaces: false } },
     );
     expect(play(start, 3, 0)).toMatchObject({ phase: 'over', ranking: ['red'] });
+  });
+});
+
+describe('shorter games', () => {
+  const short = { tokensToFinish: 2 } as const;
+
+  it('end once a player has enough tokens home, leaving the others where they are', () => {
+    const start = setup({ red: [53, 56, 20, -1], yellow: [10, -1, -1, -1] }, { rules: short });
+    const end = play(start, 3, 0);
+    expect(end).toMatchObject({ phase: 'over', ranking: ['red', 'yellow'] });
+    expect(end.tokens.red).toEqual([56, 56, 20, -1]);
+  });
+
+  it('take the tokens left over off the board when others play on for places', () => {
+    // Red's other tokens are a pair on ring 20, which would block green.
+    const start = setup(
+      { red: [53, 56, 20, 20], green: [5, -1, -1, -1] },
+      { players: ['red', 'green', 'yellow'], rules: { ...short, blocks: true } },
+    );
+    const state = play(start, 3, 0);
+    expect(state).toMatchObject({ phase: 'roll', current: 'green', ranking: ['red'] });
+    expect(state.tokens.red).toEqual([56, 56, -1, -1]);
+    expect(movable(state, 2)).toEqual([0]);
+  });
+
+  it('carry on until then', () => {
+    const start = setup({ red: [53, 20, -1, -1] }, { rules: short });
+    expect(play(start, 3, 0)).toMatchObject({ phase: 'roll', current: 'red', ranking: [] });
+  });
+});
+
+describe('the board for six', () => {
+  const board = BOARDS[6];
+  const options = { board: 6 as const, players: [...board.colors] };
+
+  it('has its own colours, and seats two to six', () => {
+    expect(createGame(['purple', 'red', 'pink'], {}, 6).players).toEqual(['red', 'pink', 'purple']);
+    expect(createGame([...board.colors], {}, 6).players).toHaveLength(6);
+    expectError('INVALID_PLAYERS', () => createGame(['red', 'pink']));
+    expectError('INVALID_PLAYERS', () => createGame([...COLORS], { teams: true }, 6));
+  });
+
+  it('starts everyone 13 squares apart on a ring of 78', () => {
+    expect(board).toMatchObject({ ringSize: 78, lastRing: 76, home: 82 });
+    expect(board.colors.map((c) => ringIndex(board, c, 0))).toEqual([0, 13, 26, 39, 52, 65]);
+    expect(ringIndex(board, 'purple', 13)).toBe(0);
+    expect(ringIndex(board, 'red', 76)).toBe(76);
+    expect(ringIndex(board, 'red', 77)).toBeNull();
+  });
+
+  it('has three safe squares to a stretch', () => {
+    expect(board.safe.size).toBe(18);
+    // Green 4 is ring 17, which is only safe on this board.
+    const state = play(setup({ red: [15, -1, -1, -1], green: [4, -1, -1, -1] }, options), 2, 0);
+    expect(state.tokens).toMatchObject({ red: [17, -1, -1, -1], green: [4, -1, -1, -1] });
+  });
+
+  it('allows captures past the end of the shorter ring', () => {
+    // Purple 1 is ring 66, two ahead of red.
+    const state = play(setup({ red: [64, -1, -1, -1], purple: [1, -1, -1, -1] }, options), 2, 0);
+    expect(state.tokens.purple).toEqual([-1, -1, -1, -1]);
+    expect(state.captures.red).toBe(1);
+  });
+
+  it('is won by bringing two tokens home by exact roll', () => {
+    const start = setup({ red: [80, 82, -1, -1] }, { ...options, rules: SIX_PLAYER_RULES });
+    expect(roll(start, 3)).toMatchObject({ phase: 'roll', current: 'green' });
+    expect(play(start, 2, 0)).toMatchObject({ phase: 'over', ranking: ['red'] });
   });
 });
 

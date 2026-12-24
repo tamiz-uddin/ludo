@@ -1,6 +1,6 @@
 # Ludo
 
-A 3D Ludo game for the browser, for two to four people or bots, on one device or online.
+A 3D Ludo game for the browser, for two to four people or bots on one device, or up to six people online.
 
 ## Packages
 
@@ -43,7 +43,8 @@ device asks for reduced motion get no animations at all.
 
 A local game survives a refresh, but not closing the tab.
 
-Every player sees the board with their own yard at the bottom left and all the pictures upright. On a shared device it
+Every player sees the board with their own yard at the bottom left, or at the bottom of the board for six, and all the
+pictures upright. On a shared device it
 is the first person's yard, and viewers see red at the top left.
 
 ## Installing and playing offline
@@ -75,7 +76,7 @@ so restarting it ends every online game. It needs a host that runs one long-live
 not a serverless one.
 
 Quick match seats strangers together with the default rules. The game starts 10 seconds after a second
-person joins, or almost at once when all four seats fill. It adds no bots, except in a two against two match, where they
+person joins, or almost at once when all four seats fill. With six seats it waits 30 seconds. It adds no bots, except in a two against two match, where they
 take the empty seats.
 
 In the lobby of a two against two room, players choose partners by changing seats. Anyone can take a free or bot's seat, and
@@ -92,6 +93,10 @@ many viewers there are, up to 50. Viewers are sent away when the room closes or 
 A player has 10 seconds to roll or move before it is done for them, or 5 while offline. After three misses in a row, or
 while they are offline, a bot plays for them until they come back. They can also hand their turns to the bot at once from
 the menu. It then plays until they press I'm back, even if their connection drops in between.
+
+The host of a room can pause the game from the menu. Nobody can roll or move, bots included, until the host resumes it. The
+player whose turn it is then gets their whole time again. If the host leaves for good, the next host can resume. A pause ends
+by itself after 10 minutes, so nobody is left waiting. Quick matches have no host, so they cannot be paused.
 
 To play from other devices on your network, run `pnpm build` and `pnpm start`, then open
 `http://<this computer's address>:3000` on them.
@@ -141,5 +146,11 @@ with blue. It changes these rules:
 - Partners cannot capture each other. They can share any square, and two tokens there are a pair even if one is from each.
 - A player whose tokens are all home keeps their turn, and rolls and moves for their partner.
 - The first pair with all eight tokens home wins, and the game ends there.
+
+Six players is another game type, for online games only. It has a hexagonal board with purple and pink as well, and seats
+two to six people. There are 78 shared squares, with three safe ones in each player's stretch. The first player with two
+tokens home wins, because a full game with six takes over an hour. "Long game", in the room settings, plays it anyway. If
+players go on for places in a short game, a finished player's other tokens leave the board. No bots can be seated, but a
+medium bot still plays for someone who leaves, loses their connection or asks it to. It does not join the next game.
 
 Each rule that varies between households is a flag in `packages/engine/src/types.ts`.

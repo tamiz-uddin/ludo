@@ -8,6 +8,8 @@ const SHAPES: Record<Color, ReactNode> = {
   green: <path d="M12 5.5 18.5 17.5h-13z" />,
   yellow: <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" />,
   blue: <path d="M12 4.5 19.5 12 12 19.5 4.5 12z" />,
+  purple: <path d="M9.7 5.5h4.6v4.2h4.2v4.6h-4.2v4.2H9.7v-4.2H5.5V9.7h4.2z" />,
+  pink: <path d="m12 4.5 1.9 5.2 5.5.2-4.3 3.5 1.5 5.3-4.6-3.1-4.6 3.1 1.5-5.3-4.3-3.5 5.5-.2z" />,
 };
 
 /** A colour and its shape, like a small lacquered tile. */

@@ -1,7 +1,6 @@
 'use client';
 
-import { DEFAULT_RULES } from '@ludo/engine';
-import type { Rules } from '@ludo/engine';
+import type { BoardSize, Rules } from '@ludo/engine';
 import { CODE_LENGTH, randomName } from '@ludo/protocol';
 import type { Gender } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
@@ -9,10 +8,12 @@ import type { FormEvent } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { saveGender, saveName, savedGender, savedName } from '../lib/profile.ts';
 import { Expander } from './Expander.tsx';
+import { GameTypeField } from './GameTypeField.tsx';
+import type { GameType } from './GameTypeField.tsx';
 import { GenderField } from './GenderField.tsx';
+import { LengthField } from './LengthField.tsx';
 import { PublicRooms } from './PublicRooms.tsx';
-import { RulesFields, rulesSummary } from './RulesFields.tsx';
-import { TeamsField } from './TeamsField.tsx';
+import { RulesFields, STANDARD_RULES, rulesSummary } from './RulesFields.tsx';
 
 const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
 
@@ -30,7 +31,12 @@ export function OnlineForm({ invite }: { invite: string }) {
     setGender((chosen) => savedGender() ?? chosen);
   }, []);
   const [code, setCode] = useState(invite);
-  const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
+  const [type, setType] = useState<GameType>('four');
+  const board: BoardSize = type === 'six' ? 6 : 4;
+  const teams = type === 'teams';
+  const [allRules, setAllRules] = useState(STANDARD_RULES);
+  const rules: Rules = { ...allRules[board], teams };
+  const setRules = (next: Rules) => setAllRules({ ...allRules, [board]: next });
   const [listed, setListed] = useState(false);
 
   const named = name.trim() !== '';
@@ -78,14 +84,11 @@ export function OnlineForm({ invite }: { invite: string }) {
 
       {!invite && (
         <div className="space-y-3">
-          <TeamsField
-            teams={rules.teams}
-            onChange={(teams) => setRules({ ...rules, teams })}
-          />
+          <GameTypeField value={type} onChange={setType} />
           <button
             type="button"
             disabled={!named || busy}
-            onClick={() => void quick(name, gender, rules.teams)}
+            onClick={() => void quick(name, gender, { board, teams })}
             className="key w-full py-3.5 text-lg"
           >
             Quick match
@@ -93,15 +96,17 @@ export function OnlineForm({ invite }: { invite: string }) {
           <button
             type="button"
             disabled={!named || busy}
-            onClick={() => void create(name, gender, rules, listed)}
+            onClick={() => void create(name, gender, rules, { board, listed })}
             className="key-quiet w-full py-3 text-lg"
           >
             Create a room
           </button>
           <p className="text-sm text-muted">
             Quick match finds whoever is online now. A room is for playing with friends.
+            {board === 6 && ' Six players have their own board, and two or more can start.'}
           </p>
-          <Expander title="Room settings" summary={`${rulesSummary(rules)}, ${listed ? 'open' : 'private'}`}>
+          <Expander title="Room settings" summary={`${rulesSummary(rules, board)}, ${listed ? 'open' : 'private'}`}>
+            {board === 6 && <LengthField rules={rules} onChange={setRules} />}
             <RulesFields rules={rules} onChange={setRules} />
             <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-3">
               Show in open rooms, so anyone can join or watch

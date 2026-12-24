@@ -1,7 +1,7 @@
 'use client';
 
 import { LEVELS } from '@ludo/ai';
-import { COLORS, DEFAULT_RULES } from '@ludo/engine';
+import { COLORS, DEFAULT_RULES, perColor } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
 import { GENDERS, randomName } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
@@ -12,20 +12,25 @@ import { saveGender, saveName, savedGender, savedName } from '../lib/profile.ts'
 import { DEFAULT_GENDERS, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Expander } from './Expander.tsx';
+import { GameTypeField } from './GameTypeField.tsx';
+import type { GameType } from './GameTypeField.tsx';
 import { GenderField } from './GenderField.tsx';
 import { RulesFields, rulesSummary } from './RulesFields.tsx';
 import { SeatList } from './SeatList.tsx';
-import { TeamsField } from './TeamsField.tsx';
+
+type Pick = Seat | 'none';
+
+/** Six players are only for online rooms. */
+const TYPES: readonly GameType[] = ['four', 'teams'];
 
 export function SetupForm() {
   const start = useGame((s) => s.start);
-  const [picked, setPicked] = useState<Record<Color, Seat | 'none'>>({
+  const [picked, setPicked] = useState<Record<Color, Pick>>(() => ({
+    ...perColor((): Pick => 'none'),
     red: 'person',
-    green: 'none',
     yellow: 'medium',
-    blue: 'none',
-  });
-  const [names, setNames] = useState<Names>({ red: '', green: '', yellow: '', blue: '' });
+  }));
+  const [names, setNames] = useState<Names>(() => perColor(() => ''));
   const [genders, setGenders] = useState<Genders>(DEFAULT_GENDERS);
   // After the first render, because the server knows neither what is saved nor the random names.
   useEffect(() => {
@@ -37,15 +42,13 @@ export function SetupForm() {
       COLORS.forEach((color, i) => (filled[color] ||= fresh[i]!));
       return filled;
     });
-    setGenders((chosen) => ({ ...chosen, [COLORS[0]]: savedGender() ?? chosen[COLORS[0]] }));
+    setGenders((chosen) => ({ ...chosen, [COLORS[0]!]: savedGender() ?? chosen[COLORS[0]!] }));
   }, []);
 
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
   const { teams } = rules;
   // Two against two needs everyone, so bots take the seats left over.
-  const seats = Object.fromEntries(
-    COLORS.map((c) => [c, teams && picked[c] === 'none' ? 'medium' : picked[c]]),
-  ) as Record<Color, Seat | 'none'>;
+  const seats = perColor((c) => (teams && picked[c] === 'none' ? 'medium' : picked[c]));
 
   const colors = COLORS.filter((c) => seats[c] !== 'none');
   const ready = colors.length >= 2;
@@ -69,7 +72,11 @@ export function SetupForm() {
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <TeamsField teams={teams} onChange={(on) => setRules({ ...rules, teams: on })} />
+      <GameTypeField
+        types={TYPES}
+        value={teams ? 'teams' : 'four'}
+        onChange={(type) => setRules({ ...rules, teams: type === 'teams' })}
+      />
 
       <fieldset className="min-w-0">
         <legend className="mb-3 font-semibold">Players</legend>
@@ -89,7 +96,7 @@ export function SetupForm() {
                   aria-label={`${label} player`}
                   value={seats[color]}
                   onChange={(e) =>
-                    setPicked({ ...picked, [color]: e.target.value as Seat | 'none' })
+                    setPicked({ ...picked, [color]: e.target.value as Pick })
                   }
                   className={`field min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 grow min-[23rem]:grow-0' : 'flex-1'}`}
                 >

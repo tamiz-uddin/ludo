@@ -7,14 +7,13 @@ import { PLAYER_STYLE } from '../../lib/players.ts';
 import { starFor } from '../../lib/stars.ts';
 import { DEFAULT_GENDERS, selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
-import { PHOTO_SIZE } from './boardPicture.ts';
 import { emit } from './events.ts';
 import { MAX_DELTA, easeOut, timing } from './motion.ts';
 
 const FADE_SECONDS = 0.9;
 
-/** Enough for the four yards' old, current and next photos. A long game shows over a hundred. */
-const KEPT = 12;
+/** Enough for each yard's old, current and next photo. A long game shows over a hundred. */
+const KEPT_PER_YARD = 3;
 /** Photos in the order they were last asked for. */
 const photos = new Map<string, Promise<Texture>>();
 
@@ -39,14 +38,14 @@ async function fetchPhoto(file: string): Promise<Texture> {
 }
 
 /** Load a photo once and reuse it while it is one of the latest. */
-function load(file: string): Promise<Texture> {
+function load(file: string, yards: number): Promise<Texture> {
   const photo = photos.get(file) ?? fetchPhoto(file);
   photos.delete(file);
   photos.set(file, photo);
   // Try again next time if this fails.
   photo.catch(() => photos.get(file) === photo && photos.delete(file));
   for (const [oldest, texture] of photos) {
-    if (photos.size <= KEPT) break;
+    if (photos.size <= KEPT_PER_YARD * yards) break;
     photos.delete(oldest);
     void texture.then((t) => t.dispose()).catch(() => {});
   }
@@ -56,6 +55,8 @@ function load(file: string): Promise<Texture> {
 /** The photo in a player's yard. When it changes, the new one settles over the old one. */
 export function YardPhoto({ color }: { color: Color }) {
   const invalidate = useThree((s) => s.invalidate);
+  const { board, photo, yardCentre } = useGame(selectLayout);
+  const yards = board.size;
   const playing = useGame((s) => s.game?.players.includes(color) ?? false);
   const gender = useGame((s) => (playing ? s.genders : DEFAULT_GENDERS)[color]);
   const captures = useGame((s) => s.game?.captures[color] ?? 0);
@@ -87,16 +88,16 @@ export function YardPhoto({ color }: { color: Color }) {
       invalidate();
     };
     // Without its photo, a yard is plain and the game goes on.
-    load(file).then(show, () => {});
+    load(file, yards).then(show, () => {});
     return () => {
       current = false;
     };
-  }, [file, color, invalidate]);
+  }, [file, color, yards, invalidate]);
 
   // Have the next one ready, so it appears at once.
   useEffect(() => {
-    if (playing) load(upcoming).catch(() => {});
-  }, [playing, upcoming]);
+    if (playing) load(upcoming, yards).catch(() => {});
+  }, [playing, upcoming, yards]);
 
   useFrame((_, frameDelta) => {
     if (!old.current || !top.current?.visible) return;
@@ -111,16 +112,21 @@ export function YardPhoto({ color }: { color: Color }) {
     old.current.visible = t < 1;
   });
 
-  const [x, z] = useGame(selectLayout).yardCentre(color);
+  const [x, z] = yardCentre(color);
+  const shape = photo.round ? (
+    <circleGeometry args={[photo.size / 2, 64]} />
+  ) : (
+    <planeGeometry args={[photo.size, photo.size]} />
+  );
   return (
     <group position={[x, TOP, z]} rotation-x={-Math.PI / 2}>
       <mesh ref={old} position-z={0.004} visible={false} receiveShadow>
-        <planeGeometry args={[PHOTO_SIZE, PHOTO_SIZE]} />
+        {shape}
         <meshLambertMaterial map={BLANK} />
       </mesh>
       {/* First of the see-through things, or it would cover the rings and ripples behind its centre. */}
       <mesh ref={top} position-z={0.008} renderOrder={-1} visible={false} receiveShadow>
-        <planeGeometry args={[PHOTO_SIZE, PHOTO_SIZE]} />
+        {shape}
         <meshLambertMaterial map={BLANK} transparent />
       </mesh>
     </group>

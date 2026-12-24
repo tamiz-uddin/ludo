@@ -1,7 +1,7 @@
 import { LEVELS } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
-import { COLORS } from '@ludo/engine';
-import type { Color, GameEvent, GameState, Rules } from '@ludo/engine';
+import { ALL_COLORS, FINISHES } from '@ludo/engine';
+import type { BoardSize, Color, GameEvent, GameState, Rules } from '@ludo/engine';
 import { z } from 'zod';
 
 export { randomName } from './names.ts';
@@ -31,7 +31,8 @@ export function animationMs(events: readonly GameEvent[]): number {
 
 // Client to server. Everything here is untrusted, so the server parses it all.
 
-const color = z.enum(COLORS);
+const color = z.enum(ALL_COLORS);
+const board = z.literal([4, 6]) satisfies z.ZodType<BoardSize>;
 const seq = z.int().nonnegative();
 /** Printable text only: no control or direction-changing characters. */
 const name = z
@@ -45,6 +46,8 @@ const code = z
   .transform((s) => s.trim().toUpperCase())
   .pipe(z.string().length(CODE_LENGTH).regex(new RegExp(`^[${CODE_ALPHABET}]+$`)));
 const rules = z.strictObject({
+  // A tab left open from before this rule does not send it.
+  tokensToFinish: z.literal(FINISHES).default(4),
   teams: z.boolean(),
   blocks: z.boolean(),
   threeSixesForfeit: z.boolean(),
@@ -56,12 +59,21 @@ const rules = z.strictObject({
 
 const gender = z.enum(GENDERS);
 
+/** The board for four always plays the full game, and only that one has teams. */
+function fitsBoard(size: BoardSize, { teams, tokensToFinish }: Pick<Rules, 'teams' | 'tokensToFinish'>) {
+  return size === 4 ? tokensToFinish === 4 : !teams && tokensToFinish >= 2;
+}
+
 export const requests = {
   /** With `listed`, strangers can find the room and join it. */
-  'room:create': z.strictObject({ name, gender, rules, listed: z.boolean().default(false) }),
+  'room:create': z
+    .strictObject({ name, gender, rules, board: board.default(4), listed: z.boolean().default(false) })
+    .refine((room) => fitsBoard(room.board, room.rules)),
   'room:join': z.strictObject({ code, name, gender }),
   /** Join strangers in a public room, opening one if none is waiting. */
-  'room:quick': z.strictObject({ name, gender, teams: z.boolean().default(false) }),
+  'room:quick': z
+    .strictObject({ name, gender, teams: z.boolean().default(false), board: board.default(4) })
+    .refine((match) => match.board === 4 || !match.teams),
   /** Public rooms with a seat free, and public matches to watch. */
   'room:list': z.strictObject({}),
   /** Watch a match without playing. Private ones need their code, as joining does. */
@@ -69,7 +81,7 @@ export const requests = {
   /** Return to a seat after losing the connection. */
   'room:resume': z.strictObject({ token: z.string().length(43) }),
   'room:leave': z.strictObject({}),
-  /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. */
+  /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. Not with six seats. */
   'room:bot': z.strictObject({ color, level: z.enum(LEVELS).nullable() }),
   /**
    * Move to another seat in the lobby, swapping with whoever is there. Anyone can take a free or
@@ -82,6 +94,8 @@ export const requests = {
   'room:start': z.strictObject({}),
   /** Host only: go back to the lobby once a game is over, to change who is playing. */
   'room:lobby': z.strictObject({}),
+  /** Host only: stop the game for everyone, or carry on. It carries on by itself in the end. */
+  'room:pause': z.strictObject({ paused: z.boolean() }),
   /** `seq` is the last update the player saw, so late or repeated input is refused. */
   'game:roll': z.strictObject({ seq }),
   'game:move': z.strictObject({ seq, token: z.int().min(0).max(3) }),
@@ -132,6 +146,8 @@ export interface RoomView {
   listed: boolean;
   /** Time until a public room starts, or null while it needs more players. */
   startMs: number | null;
+  /** Six seats have their own board. */
+  board: BoardSize;
   rules: Rules;
   seats: SeatView[];
   /** How many people are watching without playing. */
@@ -144,6 +160,8 @@ export interface RoomView {
   seq: number;
   /** Time left for the current turn, or null when no person is on the clock. */
   turnMs: number | null;
+  /** Time until a paused game carries on by itself, or null when it is not paused. */
+  pauseMs: number | null;
 }
 
 /** What strangers see of a room they could join. */
@@ -152,6 +170,7 @@ export interface OpenRoom {
   hostName: string;
   /** A quick match, which starts by itself. */
   quick: boolean;
+  board: BoardSize;
   /** Two against two. */
   teams: boolean;
   /** Seats already taken, by people or bots. */
@@ -162,6 +181,7 @@ export interface OpenRoom {
 export interface LiveMatch {
   code: string;
   players: { color: Color; name: string }[];
+  board: BoardSize;
   teams: boolean;
   viewers: number;
 }

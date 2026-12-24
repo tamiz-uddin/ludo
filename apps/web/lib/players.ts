@@ -9,6 +9,8 @@ export const PLAYER_STYLE: Record<Color, { label: string; hex: string; symbol: s
   green: { label: 'Green', hex: '#1f9d61', symbol: '▲' },
   yellow: { label: 'Yellow', hex: '#f2b21b', symbol: '■' },
   blue: { label: 'Blue', hex: '#2b6fd6', symbol: '◆' },
+  purple: { label: 'Purple', hex: '#5b2a96', symbol: '✚' },
+  pink: { label: 'Pink', hex: '#f08cc8', symbol: '★' },
 };
 
 /** The two pairs in a team game. */

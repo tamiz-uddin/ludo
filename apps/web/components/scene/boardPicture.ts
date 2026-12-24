@@ -1,24 +1,36 @@
-import { COLORS, LAST_RING_PROGRESS, SAFE_SQUARES } from '@ludo/engine';
+import { SQUARES_PER_COLOR } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import type { BoardLayout, Point } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 
-/** Width of the printed area, in board squares. */
-export const PICTURE_SIZE = 15.7;
+/** Pixels across the board for four at each quality. Other boards are printed just as finely. */
+const SQUARES_ACROSS = 15.7;
+/** Card showing around the squares, before trimming. */
+const MARGIN = 0.35;
 
 const CARD = '#fffdf6';
 const INK = '#3d3a35';
-export const PHOTO_SIZE = 4.9;
 
 type Context = CanvasRenderingContext2D;
 
-function square(ctx: Context, [x, z]: Point, size: number, fill: string, line = 0) {
+function square(ctx: Context, [x, z]: Point, tilt: number, size: number, fill: string, line = 0) {
+  ctx.save();
+  ctx.translate(x, z);
+  ctx.rotate(tilt);
   ctx.fillStyle = fill;
-  ctx.fillRect(x - size / 2, z - size / 2, size, size);
-  if (line === 0) return;
-  ctx.lineWidth = line;
-  ctx.strokeStyle = INK;
-  ctx.strokeRect(x - size / 2, z - size / 2, size, size);
+  ctx.fillRect(-size / 2, -size / 2, size, size);
+  if (line > 0) {
+    ctx.lineWidth = line;
+    ctx.strokeStyle = INK;
+    ctx.strokeRect(-size / 2, -size / 2, size, size);
+  }
+  ctx.restore();
+}
+
+function polygon(ctx: Context, points: readonly Point[]) {
+  ctx.beginPath();
+  for (const [x, z] of points) ctx.lineTo(x, z);
+  ctx.closePath();
 }
 
 /** Draw a filled shape at a square, turned clockwise by an angle. */
@@ -34,8 +46,8 @@ function mark(ctx: Context, [x, z]: Point, angle: number, fill: string, path: ()
   ctx.restore();
 }
 
-function heart(ctx: Context, at: Point, fill: string) {
-  mark(ctx, at, 0, fill, () => {
+function heart(ctx: Context, at: Point, tilt: number, fill: string) {
+  mark(ctx, at, tilt, fill, () => {
     ctx.moveTo(0, 0.26);
     ctx.bezierCurveTo(-0.44, -0.04, -0.27, -0.36, 0, -0.14);
     ctx.bezierCurveTo(0.27, -0.36, 0.44, -0.04, 0, 0.26);
@@ -43,8 +55,8 @@ function heart(ctx: Context, at: Point, fill: string) {
 }
 
 /** Marks a stop, where tokens cannot be captured. */
-function star(ctx: Context, at: Point, fill: string) {
-  mark(ctx, at, 0, fill, () => {
+function star(ctx: Context, at: Point, tilt: number, fill: string) {
+  mark(ctx, at, tilt, fill, () => {
     for (let i = 0; i < 10; i++) {
       const radius = i % 2 === 0 ? 0.43 : 0.21;
       const angle = (i * Math.PI) / 5 - Math.PI / 2;
@@ -72,79 +84,123 @@ function pale(hex: string): string {
   return `color-mix(in srgb, ${hex} 24%, ${CARD})`;
 }
 
-function paintPath(ctx: Context, { ring, spot, homeColumn }: BoardLayout) {
+function paintPath(ctx: Context, { board, ring, tilts, tilt, spot, homeColumn }: BoardLayout) {
+  const { colors, safe, lastRing } = board;
   ring.forEach((at, i) => {
     // Each colour prints the 13 squares nearest its yard, from one before its start.
-    const { hex } = PLAYER_STYLE[COLORS[Math.floor((i + 1) / 13) % 4]!];
-    square(ctx, at, 1, CARD, 0.04);
-    square(ctx, at, 0.8, pale(hex));
-    if (SAFE_SQUARES.has(i)) star(ctx, at, INK);
-    else heart(ctx, at, hex);
+    const { hex } = PLAYER_STYLE[colors[Math.floor((i + 1) / SQUARES_PER_COLOR) % colors.length]!];
+    const lean = tilts[i]!;
+    square(ctx, at, lean, 1, CARD, 0.04);
+    square(ctx, at, lean, 0.8, pale(hex));
+    if (safe.has(i)) star(ctx, at, lean, INK);
+    else heart(ctx, at, lean, hex);
   });
-  for (const color of COLORS) {
+  for (const color of colors) {
     const { hex } = PLAYER_STYLE[color];
+    const lean = tilt(color);
     const start = spot(color, 0, 0);
-    square(ctx, start, 1, CARD, 0.04);
-    square(ctx, start, 0.86, hex);
-    star(ctx, start, CARD);
+    square(ctx, start, lean, 1, CARD, 0.04);
+    square(ctx, start, lean, 0.86, hex);
+    star(ctx, start, lean, CARD);
     arrow(ctx, start, spot(color, 0, 1), hex, 0.55);
 
     // Where this colour leaves the shared path.
-    const turn = spot(color, 0, LAST_RING_PROGRESS);
-    square(ctx, turn, 1, CARD, 0.04);
-    square(ctx, turn, 0.8, pale(hex));
+    const turn = spot(color, 0, lastRing);
+    square(ctx, turn, lean, 1, CARD, 0.04);
+    square(ctx, turn, lean, 0.8, pale(hex));
     arrow(ctx, turn, homeColumn(color)[0]!, hex);
 
     for (const at of homeColumn(color)) {
-      square(ctx, at, 1, CARD, 0.04);
-      square(ctx, at, 0.86, hex);
-      heart(ctx, at, CARD);
+      square(ctx, at, lean, 1, CARD, 0.04);
+      square(ctx, at, lean, 0.86, hex);
+      heart(ctx, at, lean, CARD);
     }
   }
 }
 
-function paintHome(ctx: Context, { turns }: BoardLayout) {
-  COLORS.forEach((color) => {
-    mark(ctx, [0, 0], (turns(color) * Math.PI) / 2, PLAYER_STYLE[color].hex, () => {
-      ctx.moveTo(-1.5, -1.5);
+function paintHome(ctx: Context, { board, angle, homeDepth }: BoardLayout) {
+  const corners: Point[] = [];
+  for (const color of board.colors) {
+    const turned = angle(color);
+    mark(ctx, [0, 0], turned, PLAYER_STYLE[color].hex, () => {
+      ctx.moveTo(-homeDepth, -1.5);
       ctx.lineTo(0, 0);
-      ctx.lineTo(-1.5, 1.5);
+      ctx.lineTo(-homeDepth, 1.5);
     });
-  });
+    corners.push([
+      -homeDepth * Math.cos(turned) - 1.5 * Math.sin(turned),
+      -homeDepth * Math.sin(turned) + 1.5 * Math.cos(turned),
+    ]);
+  }
   ctx.strokeStyle = CARD;
   ctx.lineWidth = 0.08;
   ctx.beginPath();
-  for (const side of [-1.5, 1.5]) {
-    ctx.moveTo(-1.5, side);
-    ctx.lineTo(1.5, -side);
+  for (const [x, z] of corners.slice(corners.length / 2)) {
+    ctx.moveTo(x, z);
+    ctx.lineTo(-x, -z);
   }
   ctx.stroke();
+  polygon(ctx, corners);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.04;
-  ctx.strokeRect(-1.5, -1.5, 3, 3);
+  ctx.stroke();
 }
 
-function paintYard(ctx: Context, color: Color, centre: Point) {
+function paintYard(ctx: Context, color: Color, { photo, yardCentre, yardOutline }: BoardLayout) {
   const { hex } = PLAYER_STYLE[color];
-  square(ctx, centre, 6, hex, 0.04);
-  square(ctx, centre, PHOTO_SIZE + 0.2, CARD);
-  square(ctx, centre, PHOTO_SIZE, pale(hex), 0.04);
+  const centre = yardCentre(color);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.04;
+  polygon(ctx, yardOutline(color));
+  ctx.fillStyle = hex;
+  ctx.fill();
+  ctx.stroke();
+  if (!photo.round) {
+    square(ctx, centre, 0, photo.size + 0.2, CARD);
+    square(ctx, centre, 0, photo.size, pale(hex), 0.04);
+    return;
+  }
+  const disc = (size: number, fill: string) => {
+    ctx.beginPath();
+    ctx.arc(centre[0], centre[1], size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  disc(photo.size + 0.2, CARD);
+  disc(photo.size, pale(hex));
+  ctx.stroke();
+}
+
+/** The corners of the printed area. */
+export const pictureOutline = ({ outline, trim }: BoardLayout) => outline(MARGIN * trim);
+
+/** The size of a box around the printed area, in squares. */
+export function pictureSize(layout: BoardLayout): readonly [width: number, height: number] {
+  const corners = pictureOutline(layout);
+  return [
+    2 * Math.max(...corners.map(([x]) => Math.abs(x))),
+    2 * Math.max(...corners.map(([, z]) => Math.abs(z))),
+  ];
 }
 
 /** Paint the board like a printed card one. `YardPhoto` lays the photos on top. */
 export function paintBoard(pixels: number, layout: BoardLayout): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = pixels;
+  const [width, height] = pictureSize(layout);
+  canvas.width = Math.round((pixels * width) / SQUARES_ACROSS);
+  canvas.height = Math.round((pixels * height) / SQUARES_ACROSS);
   const ctx = canvas.getContext('2d')!;
   // From here on, one unit is one square and the origin is the middle of the board.
-  ctx.scale(pixels / PICTURE_SIZE, pixels / PICTURE_SIZE);
-  ctx.translate(PICTURE_SIZE / 2, PICTURE_SIZE / 2);
-  square(ctx, [0, 0], PICTURE_SIZE, CARD);
+  ctx.scale(canvas.width / width, canvas.height / height);
+  ctx.translate(width / 2, height / 2);
+  ctx.fillStyle = CARD;
+  ctx.fillRect(-width / 2, -height / 2, width, height);
+  polygon(ctx, layout.outline(0.14 * layout.trim));
   ctx.strokeStyle = PLAYER_STYLE.red.hex;
   ctx.lineWidth = 0.07;
-  ctx.strokeRect(-7.64, -7.64, 15.28, 15.28);
+  ctx.stroke();
   paintPath(ctx, layout);
   paintHome(ctx, layout);
-  for (const color of COLORS) paintYard(ctx, color, layout.yardCentre(color));
+  for (const color of layout.board.colors) paintYard(ctx, color, layout);
   return canvas;
 }

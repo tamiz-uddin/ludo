@@ -1,12 +1,12 @@
 import { createGame } from '../src/index.ts';
-import type { Color, GameState, Rules } from '../src/index.ts';
+import type { BoardSize, Color, GameState, Rules } from '../src/index.ts';
 
 /** A game with tokens placed by hand. Unlisted colours stay in the yard. */
 export function setup(
   tokens: Partial<Record<Color, number[]>>,
-  options: { players?: Color[]; rules?: Partial<Rules>; current?: Color } = {},
+  options: { players?: Color[]; rules?: Partial<Rules>; current?: Color; board?: BoardSize } = {},
 ): GameState {
-  const game = createGame(options.players ?? ['red', 'yellow'], options.rules);
+  const game = createGame(options.players ?? ['red', 'yellow'], options.rules, options.board);
   return {
     ...game,
     tokens: { ...game.tokens, ...tokens },

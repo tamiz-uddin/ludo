@@ -1,4 +1,4 @@
-import { HOME, YARD } from './board.ts';
+import { YARD, boardOf } from './board.ts';
 import type { Color } from './board.ts';
 import { legalMoves } from './game.ts';
 import { moverOf, sideOf } from './teams.ts';
@@ -41,7 +41,7 @@ export function dieChances(state: GameState): readonly number[] {
     (c) => !sideOf(state, color).includes(c) && !state.ranking.includes(c),
   );
   const lead = Math.max(...others.map((c) => distance(state, c))) - distance(state, color);
-  const behind = Math.min(Math.max(lead / (2 * HOME), 0), 1);
+  const behind = Math.min(Math.max(lead / (2 * boardOf(state).home), 0), 1);
 
   const weights = [1, 2, 3, 4, 5, 6].map((die) => {
     const moves = legalMoves({ ...state, phase: 'move', die });

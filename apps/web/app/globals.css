@@ -6,6 +6,9 @@
 /* A phone on its side, where four players have to fit in very little height. */
 @custom-variant short (@media (max-height: 30rem));
 
+/* A wide screen without the height for six players at full size. */
+@custom-variant snug (@media (min-aspect-ratio: 5/4) and (max-height: 42rem));
+
 @theme {
   --color-table: #12312e;
   --color-panel: #0c2321;

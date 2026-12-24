@@ -96,7 +96,7 @@ test('a team game ends with both partners winning', async ({ page }, testInfo) =
   });
   const errors = collectErrors(page);
   await page.goto('/');
-  await page.getByText('2 vs 2 teams').click();
+  await page.getByText('2 vs 2').click();
   await expect(page.getByLabel('Green player')).toHaveValue('medium');
   await page.getByLabel('Name for Red').fill('Asha');
   for (const [color, name] of [['Green', 'Bela'], ['Yellow', 'Chad'], ['Blue', 'Dina']] as const) {
@@ -206,6 +206,10 @@ test('remembers what a player chose for themselves', async ({ page }) => {
 });
 
 test('a bot can take over from the menu, and give the turns back', async ({ page }) => {
+  // Only ones, because each six would give the bot another roll and make its turn longer.
+  await page.addInitScript(() => {
+    crypto.getRandomValues = <T>(numbers: T) => numbers;
+  });
   await page.goto('/');
   await page.getByRole('button', { name: 'Start game' }).click();
   await page.getByRole('button', { name: 'Menu' }).click();

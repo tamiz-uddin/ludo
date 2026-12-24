@@ -1,7 +1,7 @@
 'use client';
 
-import { HOME, YARD, legalMoves, moverOf, partnerOf } from '@ludo/engine';
-import type { Color } from '@ludo/engine';
+import { YARD, boardOf, legalMoves, moverOf, partnerOf } from '@ludo/engine';
+import type { Board, Color } from '@ludo/engine';
 import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useOnline } from '../lib/online.ts';
@@ -27,7 +27,8 @@ function sideNote(color: Color, viewer: Color | null): string | false {
   return color === partnerOf(viewer) && 'Partner';
 }
 
-function PlayerChip({ color }: { color: Color }) {
+/** More than four players only just fit, so small screens leave out the second line. */
+function PlayerChip({ color, crowded }: { color: Color; crowded: boolean }) {
   const game = useGame((s) => s.game)!;
   const name = useGame((s) => s.names[color]);
   const seat = useGame((s) => s.seats[color] ?? 'person');
@@ -40,19 +41,22 @@ function PlayerChip({ color }: { color: Color }) {
   const deal = useGame((s) => s.deal);
   const { file, region } = starFor(color, genders[color], game.captures[color], deal);
   const viewer = useGame(selectViewer);
-  const home = game.tokens[color].filter((p) => p === HOME).length;
+  const home = game.tokens[color].filter((p) => p === boardOf(game).home).length;
+  const needed = game.rules.tokensToFinish;
   const side = game.rules.teams && sideNote(color, viewer);
+  const absence =
+    (online && !online.connected && 'Offline') ||
+    ((resting || (online?.connected && online.away)) && 'Away');
   const notes = [
     // There is only room for one of these on a phone.
     side || (seat !== 'person' && LEVEL_LABEL[seat]),
     you && 'You',
-    online && !online.connected && 'Offline',
-    (resting || (online?.connected && online.away)) && 'Away',
+    absence,
   ].filter((note) => typeof note === 'string');
   return (
     <li
       aria-current={active || undefined}
-      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl p-1.5 sm:p-2 md:max-w-60 md:flex-1 md:gap-3 md:pr-3 wide:max-w-none"
+      className={`surface relative flex min-w-0 items-center rounded-xl md:gap-3 md:pr-3 ${crowded ? 'gap-2 p-1 md:p-2 snug:gap-2 snug:p-1' : 'gap-2.5 p-1.5 sm:p-2 md:max-w-60 md:flex-1 wide:max-w-none'}`}
     >
       {/* Lights up on this player's turn. Fading a layer is smoother than changing its shadow. */}
       <span
@@ -72,17 +76,26 @@ function PlayerChip({ color }: { color: Color }) {
           draggable={false}
           // Offline, a photo may not have been saved yet.
           onError={(event) => (event.currentTarget.style.visibility = 'hidden')}
-          className="size-9 animate-pop min-[23rem]:size-10 rounded-lg object-cover md:size-12 short:size-10"
+          className={`animate-pop rounded-lg object-cover md:size-12 ${crowded ? 'size-9 snug:size-8' : 'size-9 min-[23rem]:size-10 short:size-10'}`}
           style={{ boxShadow: `0 0 0 2px ${hex}` }}
         />
         <Badge color={color} className="absolute -right-1.5 -bottom-1.5 size-5 rounded-md" />
       </span>
       <span className="min-w-0 flex-1 leading-tight">
-        <span className="block truncate font-semibold">
-          {name}
-          {you && <span className="sr-only"> (you)</span>}
+        <span className={`flex items-baseline gap-1.5 font-semibold ${crowded ? 'max-md:text-sm snug:text-sm' : ''}`}>
+          <span className="truncate">
+            {name}
+            {you && <span className="sr-only"> (you)</span>}
+          </span>
+          {crowded && absence && (
+            <span aria-hidden className="shrink-0 text-xs font-normal text-muted md:hidden snug:inline">
+              {absence}
+            </span>
+          )}
         </span>
-        <span className="block truncate text-xs text-muted md:whitespace-normal short:truncate">
+        <span
+          className={`text-xs text-muted ${crowded ? 'sr-only md:not-sr-only md:block md:truncate snug:sr-only' : 'block truncate md:whitespace-normal snug:truncate'}`}
+        >
           {notes.join(', ')}
           {/* Upright phones have room for one or the other. */}
           <span className={notes.length > 0 ? 'max-md:portrait:sr-only' : ''}>
@@ -90,10 +103,10 @@ function PlayerChip({ color }: { color: Color }) {
             {region}
           </span>
           <span className="sr-only">, </span>
-          <span className="sr-only">{home}/4 home</span>
+          <span className="sr-only">{home}/{needed} home</span>
         </span>
         <span aria-hidden className="mt-1.5 flex gap-1 short:mt-1">
-          {[0, 1, 2, 3].map((i) => (
+          {Array.from({ length: needed }, (_, i) => (
             <span
               key={i}
               className={`h-1.5 max-w-6 flex-1 rounded-full transition-colors duration-500 ${i < home ? '' : 'bg-white/15'}`}
@@ -148,6 +161,11 @@ function Results() {
   const isPublic = useOnline((s) => s.room?.isPublic ?? false);
   const watching = useOnline((s) => s.watching);
   const mySeat = useOnline((s) => s.room?.seats.find((p) => p.color === s.me));
+  const board = useOnline((s) => s.room?.board ?? 4);
+  /** With six seats no bot plays another game, so someone else has to be there. */
+  const alone = useOnline(
+    (s) => s.room?.board === 6 && s.room.seats.filter((p) => p.bot === null).length < 2,
+  );
   const busy = useOnline((s) => s.busy);
   const primary = 'key flex-1 py-3';
   const secondary = 'key-quiet flex-1 py-3';
@@ -208,13 +226,16 @@ function Results() {
           {isOnline && !isPublic && !isHost && (
             <p className="mt-5 text-muted">Waiting for the host to play again.</p>
           )}
+          {isOnline && isHost && alone && !isPublic && (
+            <p className="mt-5 text-muted">Everyone else has left. Go back to wait for others.</p>
+          )}
           <div className="mt-6 flex gap-3 short:mt-4">
             {isOnline && isPublic && !watching && (
               <button
                 type="button"
                 autoFocus
                 disabled={busy}
-                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender, rules.teams)}
+                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender, { board, teams: rules.teams })}
                 className={primary}
               >
                 New match
@@ -229,6 +250,7 @@ function Results() {
                 <button
                   type="button"
                   autoFocus
+                  disabled={isOnline && alone}
                   onClick={isOnline ? online.start : local.rematch}
                   className={primary}
                 >
@@ -250,9 +272,44 @@ function Results() {
   );
 }
 
-function whereIs(progress: number): string {
+/** Covers the board while the room's creator has stopped the game. */
+function Paused() {
+  const until = useOnline((s) => s.pausedUntil);
+  const connected = useOnline((s) => s.connected);
+  const isHost = useOnline((s) => s.room?.host === s.me);
+  const host = useOnline((s) => s.room?.seats.find((p) => p.color === s.room?.host)?.name);
+  const seconds = useSecondsLeft(until);
+  if (seconds === null) return null;
+  const left = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return (
+    <div className="absolute inset-0 z-10 grid animate-fade place-items-center bg-[radial-gradient(closest-side,rgb(8_26_25/0.8)_55%,transparent)] p-4">
+      <div className="surface w-full max-w-72 animate-pop rounded-2xl p-5 text-center short:p-3">
+        <div role="status">
+          <h2 className="text-2xl font-black">Game paused</h2>
+          <p className="mt-1 text-muted">
+            {isHost ? 'Everyone is waiting for you.' : `Waiting for ${host ?? 'the host'} to resume.`}
+          </p>
+        </div>
+        <p className="mt-1 text-sm text-muted tabular-nums">It carries on by itself in {left}.</p>
+        {isHost && (
+          <button
+            type="button"
+            autoFocus
+            disabled={!connected}
+            onClick={() => useOnline.getState().setPaused(false)}
+            className="key mt-4 w-full py-3 short:mt-2 short:py-2"
+          >
+            Resume
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function whereIs(progress: number, board: Board): string {
   if (progress === YARD) return 'in the yard';
-  if (progress > 50) return 'in the home column';
+  if (progress > board.lastRing) return 'in the home column';
   return `on step ${progress + 1}`;
 }
 
@@ -333,7 +390,7 @@ function Viewers() {
 }
 
 const TURN =
-  'surface flex min-w-0 items-center gap-3 rounded-xl px-3 py-1.5 wide:min-h-16 wide:w-full wide:py-2.5 wide:short:flex-col wide:short:text-center';
+  'surface flex min-w-0 items-center gap-3 rounded-xl px-3 py-1.5 wide:min-h-16 wide:w-full wide:py-2.5 wide:max-lg:gap-2 wide:max-lg:px-2 wide:max-lg:text-sm wide:short:flex-col wide:short:gap-1.5 wide:short:px-1 wide:short:text-center';
 
 function Controls() {
   const game = useGame((s) => s.game)!;
@@ -360,6 +417,7 @@ function Controls() {
 
   const online = useGame((s) => s.remote !== null);
   const watching = useOnline((s) => s.watching);
+  const paused = useOnline((s) => s.pausedUntil !== null);
   const onlineEndsAt = useOnline((s) => s.turnEndsAt);
   const autoPlayAt = useAutoPlay();
   const seconds = useSecondsLeft(online ? onlineEndsAt : autoPlayAt);
@@ -372,7 +430,7 @@ function Controls() {
     prompt = `${names[game.current]} to roll${forWhom}.`;
     hint = 'Tap the dice.';
   } else if (moves.length > 1) hint = 'Tap a token to move it.';
-  else if ((botTurn || online) && game.phase !== 'over' && message === '') {
+  else if ((botTurn || online) && !paused && game.phase !== 'over' && message === '') {
     prompt = `${names[game.current]} is playing.`;
   }
   // Between turns there is nothing to say, so the empty panel goes too.
@@ -383,11 +441,11 @@ function Controls() {
     <section
       aria-label="Turn"
       // The board can be zoomed in behind this, so touches pass through to it.
-      className="pointer-events-none relative z-10 col-[1/3] row-start-4 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-[1/2] wide:row-start-2 wide:items-start wide:short:col-[3/4] wide:short:items-end wide:short:pb-3"
+      className="pointer-events-none relative z-10 col-[1/3] row-start-4 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-[1/2] wide:row-start-2 wide:items-start wide:short:col-[3/4] wide:short:items-end wide:short:min-h-0 wide:short:px-1.5 wide:short:pb-3"
     >
       <div
         // The results take over once the game ends.
-        className={game.phase === 'over' ? 'sr-only' : `${TURN} ${quiet ? 'not-wide:opacity-0' : ''}`}
+        className={game.phase === 'over' ? 'sr-only' : `${TURN} ${quiet ? (paused ? 'opacity-0' : 'not-wide:opacity-0') : ''}`}
       >
         {showTime && <Countdown seconds={seconds} hex={PLAYER_STYLE[game.current].hex} />}
         <p role="status" className="min-w-0 leading-snug">
@@ -406,7 +464,7 @@ function Controls() {
                 key={m.token}
                 type="button"
                 onClick={() => move(m.token)}
-                aria-label={`Move token ${m.token + 1}, ${whereIs(m.from)}${m.captures.length > 0 ? ', captures' : ''}`}
+                aria-label={`Move token ${m.token + 1}, ${whereIs(m.from, boardOf(game))}${m.captures.length > 0 ? ', captures' : ''}`}
                 className={button}
               >
                 {m.token + 1}
@@ -432,12 +490,15 @@ function Controls() {
 export function Hud({ children }: { children: ReactNode }) {
   const game = useGame((s) => s.game)!;
   const low = useSettings(selectLow);
+  const crowded = game.players.length > 4;
   return (
     <>
       <header className="col-start-1 row-start-1 min-w-0 p-3 pr-0 wide:pr-3">
-        <ul className="grid grid-cols-2 gap-2 md:flex wide:grid wide:grid-cols-1">
+        <ul
+          className={`grid grid-cols-2 wide:grid wide:grid-cols-1 ${crowded ? 'gap-1.5 md:grid-cols-3 md:gap-2 snug:gap-1' : 'gap-2 md:flex'}`}
+        >
           {game.players.map((color) => (
-            <PlayerChip key={color} color={color} />
+            <PlayerChip key={color} color={color} crowded={crowded} />
           ))}
         </ul>
       </header>
@@ -461,6 +522,7 @@ export function Hud({ children }: { children: ReactNode }) {
         >
           {children}
         </div>
+        <Paused />
         <ControlBanner />
         {game.phase === 'over' && <Results />}
       </div>

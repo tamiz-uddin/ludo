@@ -1,4 +1,4 @@
-import { HOME, COLORS } from '@ludo/engine';
+import { boardOf } from '@ludo/engine';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
@@ -79,7 +79,7 @@ function useGameEffects() {
           }
         }
         if (game.phase === 'over' && before.game.phase !== 'over') {
-          emit({ kind: 'confetti', hexes: [...COLORS.map((c) => PLAYER_STYLE[c].hex), ...GOLD] });
+          emit({ kind: 'confetti', hexes: [...boardOf(game).colors.map((c) => PLAYER_STYLE[c].hex), ...GOLD] });
         }
         const done = before.pending;
         if (done?.kind !== 'move' || game !== done.result.state) return;
@@ -91,7 +91,7 @@ function useGameEffects() {
           emit({ kind: 'ripple', at, hex: '#ffffff', size: 3 });
           emit({ kind: 'jolt', strength: 1 });
         }
-        if (move.to === HOME) {
+        if (move.to === boardOf(game).home) {
           const hexes = [...GOLD, PLAYER_STYLE[move.color].hex];
           emit({ kind: 'burst', at, hexes, count: 60, power: 3.4 });
           emit({ kind: 'ripple', at, hex: GOLD[0]!, size: 3 });
@@ -162,6 +162,9 @@ export function Effects({ stage }: { stage: RefObject<Group | null> }) {
       busy = true;
     }
 
+    const { size } = selectLayout(useGame.getState()).board;
+    const isOver = ({ x, z }: Vector3) =>
+      size === 4 ? Math.max(Math.abs(x), Math.abs(z)) < 8.6 : Math.hypot(x, z) < 9.3;
     const instanced = mesh.current!;
     pieces.current = pieces.current.filter((p) => p.age < p.life);
     pieces.current.forEach((piece, i) => {
@@ -173,7 +176,7 @@ export function Effects({ stage }: { stage: RefObject<Group | null> }) {
         velocity.x += Math.sin(piece.age * 4 + turn.x) * 3 * delta;
       }
       position.addScaledVector(velocity, delta);
-      if (position.y < TOP + 0.05 && Math.max(Math.abs(position.x), Math.abs(position.z)) < 8.6) {
+      if (position.y < TOP + 0.05 && isOver(position)) {
         position.y = TOP + 0.05;
         velocity.set(velocity.x * 0.5, Math.abs(velocity.y) * 0.35, velocity.z * 0.5);
         if (piece.paper) turn.multiplyScalar(0.6);

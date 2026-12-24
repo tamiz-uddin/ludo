@@ -1,4 +1,4 @@
-import { COLORS, HOME, LAST_RING_PROGRESS, SAFE_SQUARES, YARD, ringIndex } from '@ludo/engine';
+import { BOARDS, COLORS, YARD, ringIndex } from '@ludo/engine';
 import type { GameState } from '@ludo/engine';
 import { captureRisk } from './evaluate.ts';
 import type { Scores } from './evaluate.ts';
@@ -6,7 +6,10 @@ import type { Scores } from './evaluate.ts';
 /**
  * A small neural network that estimates each player's chance of winning. It sees the board from
  * one player's side and gives that player a rating. Comparing the ratings gives the chances.
+ * It only knows full games on the board for four.
  */
+const BOARD = BOARDS[4];
+const { home: HOME } = BOARD;
 
 /** Places a token can be: the yard, 56 steps of the path, and home. */
 const PLACES = HOME - YARD + 1;
@@ -118,9 +121,9 @@ export class Network {
         if (at === YARD) yard++;
         else progress += at;
         if (at === HOME) home++;
-        if (at < 0 || at > LAST_RING_PROGRESS) continue;
-        const square = ringIndex(color, at)!;
-        if (SAFE_SQUARES.has(square)) safe++;
+        if (at < 0 || at > BOARD.lastRing) continue;
+        const square = ringIndex(BOARD, color, at)!;
+        if (BOARD.safe.has(square)) safe++;
         else {
           const chance = captureRisk(state, color, square);
           risk += chance;

@@ -8,10 +8,7 @@ import { TOP } from './Board.tsx';
 
 /** Sizes are in board squares. */
 const HEIGHT = 0.8;
-/** From the middle of the yard to the middle of the plate, which sits over the photo's lower edge. */
-const OFFSET = 2.42;
 const NARROWEST = 2.7;
-const WIDEST = 4.7;
 /** Radius of the curve cut out of each corner. */
 const NOTCH = 0.15;
 const THICKNESS = 0.07;
@@ -64,13 +61,17 @@ function gold(ctx: CanvasRenderingContext2D, from: number, to: number): CanvasGr
 }
 
 /** The dark enamel face: a jewel in the player's colour, then the name in gold. */
-function paintFace(name: string, hex: string): { texture: CanvasTexture; width: number } {
+function paintFace(
+  name: string,
+  hex: string,
+  widest: number,
+): { texture: CanvasTexture; width: number } {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
   const font = `700 ${TEXT * PIXELS}px Georgia, "Noto Serif", serif`;
   ctx.font = font;
   const extras = PADDING * 2 + GEM * 2 + GAP;
-  const text = shorten(ctx, name, (WIDEST - extras) * PIXELS);
+  const text = shorten(ctx, name, (widest - extras) * PIXELS);
   const content = GEM * 2 + GAP + ctx.measureText(text).width / PIXELS;
   const width = Math.max(content + PADDING * 2, NARROWEST);
 
@@ -128,9 +129,10 @@ function paintFace(name: string, hex: string): { texture: CanvasTexture; width: 
 export function NamePlate({ color }: { color: Color }) {
   const low = useSettings(selectLow);
   const name = useGame((s) => s.names[color]);
+  const { yardCentre, plate: fit } = useGame(selectLayout);
   const { texture, width } = useMemo(
-    () => paintFace(name, PLAYER_STYLE[color].hex),
-    [name, color],
+    () => paintFace(name, PLAYER_STYLE[color].hex, fit.widest),
+    [name, color, fit.widest],
   );
   const plate = useMemo(
     () =>
@@ -146,9 +148,9 @@ export function NamePlate({ color }: { color: Color }) {
   useEffect(() => () => texture.dispose(), [texture]);
   useEffect(() => () => plate.dispose(), [plate]);
 
-  const [x, z] = useGame(selectLayout).yardCentre(color);
+  const [x, z] = yardCentre(color);
   return (
-    <group position={[x, TOP, z + OFFSET]}>
+    <group position={[x, TOP, z + fit.offset]} scale={fit.scale}>
       <mesh geometry={plate} castShadow receiveShadow>
         <meshStandardMaterial color="#e0b45f" roughness={0.28} metalness={low ? 0 : 0.85} />
       </mesh>

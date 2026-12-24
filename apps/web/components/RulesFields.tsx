@@ -1,19 +1,26 @@
-import { DEFAULT_RULES } from '@ludo/engine';
-import type { Rules } from '@ludo/engine';
+import { DEFAULT_RULES, SIX_PLAYER_RULES } from '@ludo/engine';
+import type { BoardSize, Rules } from '@ludo/engine';
 
-const OPTIONS: { key: keyof Rules; label: string }[] = [
+const OPTIONS: { key: Exclude<keyof Rules, 'tokensToFinish'>; label: string }[] = [
   { key: 'livelyDice', label: 'Lively dice, with more sixes and captures' },
   { key: 'blocks', label: 'Opponents cannot pass two matching tokens' },
   { key: 'threeSixesForfeit', label: 'Three sixes in a row lose the turn' },
   { key: 'playForPlaces', label: 'Keep playing for second and third' },
 ];
 
+/** The rules each board starts with. */
+export const STANDARD_RULES: Readonly<Record<BoardSize, Readonly<Rules>>> = {
+  4: DEFAULT_RULES,
+  6: SIX_PLAYER_RULES,
+};
+
 /** Team games have no second or third place. */
 const optionsFor = ({ teams }: Rules) =>
   OPTIONS.filter(({ key }) => !teams || key !== 'playForPlaces');
 
-export function rulesSummary(rules: Rules): string {
-  const changed = optionsFor(rules).filter(({ key }) => rules[key] !== DEFAULT_RULES[key]).length;
+export function rulesSummary(rules: Rules, board: BoardSize = 4): string {
+  const standard = STANDARD_RULES[board];
+  const changed = optionsFor(rules).filter(({ key }) => rules[key] !== standard[key]).length;
   return changed === 0 ? 'Standard' : `${changed} changed`;
 }
 

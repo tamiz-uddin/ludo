@@ -129,6 +129,11 @@ describe('requests', () => {
       ['room:create', { name: 'x'.repeat(17), gender: 'man', rules: DEFAULT_RULES }],
       ['room:create', { name: 'a\u202Eb', gender: 'man', rules: DEFAULT_RULES }],
       ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, extra: 1 } }],
+      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, tokensToFinish: 2 } }],
+      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, teams: true }, board: 6 }],
+      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, tokensToFinish: 1 }, board: 6 }],
+      ['room:create', { name: 'A', gender: 'man', rules: DEFAULT_RULES, board: 5 }],
+      ['room:quick', { name: 'A', gender: 'man', teams: true, board: 6 }],
       ['room:join', { code: '../..', name: 'A', gender: 'woman' }],
       ['room:resume', { token: { $ne: null } }],
       ['game:move', { seq: 1, token: 9 }],
@@ -209,6 +214,24 @@ describe('rooms', () => {
     expect(await join(true)).toBe(team);
   });
 
+  it('pauses for the whole room, and only when the host asks', async () => {
+    await boot();
+    const [host, guest] = [open(), open()];
+    const { room } = await must(host, 'room:create', {
+      name: 'A',
+      gender: 'man',
+      rules: { ...DEFAULT_RULES, tokensToFinish: 2 },
+      board: 6,
+    });
+    await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    await must(host, 'room:start', {});
+    expect(await ask(guest, 'room:pause', { paused: true })).toEqual({ ok: false, error: 'NOT_HOST' });
+    const seen = new Promise<RoomView>((resolve) => guest.once('room:state', resolve));
+    await must(host, 'room:pause', { paused: true });
+    expect(await seen).toMatchObject({ board: 6, turnMs: null, pauseMs: expect.any(Number) });
+    expect(await ask(host, 'game:roll', { seq: 1 })).toEqual({ ok: false, error: 'NOT_ALLOWED' });
+  });
+
   it('tells both players when they swap seats, and keeps their tokens working', async () => {
     await boot();
     const [host, guest] = [open(), open()];
@@ -244,6 +267,7 @@ describe('rooms', () => {
       code: listed.room.code,
       hostName: 'Host',
       quick: false,
+      board: 4,
       teams: false,
       taken: ['red'],
     });

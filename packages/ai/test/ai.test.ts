@@ -1,10 +1,11 @@
-import { HOME, applyRoll, createGame } from '@ludo/engine';
+import { BOARDS, SIX_PLAYER_RULES, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
 import { LEVELS, chooseMove } from '../src/index.ts';
 import type { Level } from '../src/index.ts';
 import { seededRandom } from '../scripts/play.ts';
 
+const { home: HOME } = BOARDS[4];
 const limits = { maxDepth: 1, timeMs: Infinity };
 
 function position(
@@ -59,6 +60,13 @@ describe.each(['hard', 'expert'] as const)('%s bot', (level) => {
     chooseMove(state, level, { limits: { maxDepth: 50, timeMs: 100 } });
     expect(performance.now() - started).toBeLessThan(400);
   });
+});
+
+it.each(['medium', 'hard', 'expert'] as const)('%s bot captures on the board for six', (level) => {
+  const game = createGame(BOARDS[6].colors, SIX_PLAYER_RULES, 6);
+  // Purple 1 is ring 66, two ahead of red's first token.
+  const tokens = { ...game.tokens, red: [64, 20, -1, -1], purple: [1, -1, -1, -1] };
+  expect(bot(level)(applyRoll({ ...game, tokens }, 2).state)).toBe(0);
 });
 
 it.each(LEVELS)('%s bot refuses a state with nothing to choose', (level) => {

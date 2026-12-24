@@ -1,4 +1,4 @@
-import { HOME } from '@ludo/engine';
+import { boardOf } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import { useEffect } from 'react';
 import { useSettings } from '../lib/settings.ts';
@@ -31,7 +31,7 @@ export function useSounds() {
           const sounds = [...victims].map((color) => captureSound(captured.get(color)!));
           return play(sounds.includes('manushPannai') ? 'manushPannai' : 'cry');
         }
-        if (pending.move.to === HOME) return play('home');
+        if (pending.move.to === boardOf(game).home) return play('home');
       }
       // Online, people look away while others play.
       const myTurn = game.current !== before.game.current && game.current === state.remote?.me;

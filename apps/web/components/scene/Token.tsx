@@ -1,4 +1,4 @@
-import { COLORS } from '@ludo/engine';
+import { ALL_COLORS } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
@@ -49,11 +49,12 @@ export function Token({ color, token, placement, movable }: TokenProps) {
   const flight = useRef<{ from: Vector3; time: number } | null>(null);
   const farFrames = useRef(0);
   /** Tokens fall into place one after another when the board appears. */
-  const entry = useRef(-0.5 - (COLORS.indexOf(color) * 4 + token) * 0.04);
+  const entry = useRef(-0.5 - (ALL_COLORS.indexOf(color) * 4 + token) * 0.04);
   const landed = useRef(WOBBLE_SECONDS);
   const initial = useRef(placement).current;
   const invalidate = useThree((s) => s.invalidate);
   const { hex } = PLAYER_STYLE[color];
+  const { size } = useGame(selectLayout).board;
 
   // Frames are only drawn on request, so ask for one when there is somewhere to go.
   useEffect(() => invalidate(), [invalidate, placement, movable]);
@@ -188,7 +189,7 @@ export function Token({ color, token, placement, movable }: TokenProps) {
 
   return (
     <group ref={group} position={[initial.x, TOP, initial.z]} scale={initial.scale}>
-      <mesh ref={body} geometry={tokenShape(color)} castShadow>
+      <mesh ref={body} geometry={tokenShape(color, size)} castShadow>
         <Glossy />
       </mesh>
       {movable && <Halo ref={ring} color={color} />}

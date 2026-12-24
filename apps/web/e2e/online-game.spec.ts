@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
+import { io } from 'socket.io-client';
 
 async function openPlayer(browser: Browser) {
   const context = await browser.newContext({
@@ -150,7 +151,7 @@ test('friends choose their partners, and bots fill a team game', async ({ browse
   const guest = await openPlayer(browser);
   await host.page.goto('/');
   await host.page.getByRole('button', { name: 'Online' }).click();
-  await host.page.getByText('2 vs 2 teams').click();
+  await host.page.getByText('2 vs 2').click();
   await host.page.getByLabel('Your name').fill('Host');
   await host.page.getByRole('button', { name: 'Create a room' }).click();
   const code = (await host.page.locator('h1 + p').textContent())!;
@@ -262,4 +263,84 @@ test('explains why joining failed', async ({ page }) => {
   await page.getByLabel('Your name').fill('Guest');
   await page.getByRole('button', { name: 'Join room' }).click();
   await expect(page.locator('p[role=alert]')).toContainText("There's no room with that code.");
+});
+
+/** Someone in a room without a page of their own, who lets a bot play for them. */
+async function joinWithoutPage(origin: string, code: string, name: string) {
+  const socket = io(origin, { transports: ['websocket'], extraHeaders: { origin } });
+  socket.on('room:state', (room: { game: unknown; seats: { name: string; away: boolean }[] }) => {
+    if (room.game && !room.seats.find((s) => s.name === name)?.away) socket.emit('game:away', {}, () => {});
+  });
+  const reply = await socket.emitWithAck('room:join', { code, name, gender: 'man' });
+  expect(reply).toMatchObject({ ok: true });
+  return socket;
+}
+
+test('six people play on their own board, and only the host can pause', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(200_000);
+  const host = await openPlayer(browser);
+  const guest = await openPlayer(browser);
+  await host.page.goto('/');
+  // Playing on one device has no board for six.
+  await expect(host.page.getByText('6 players')).toHaveCount(0);
+  await host.page.getByRole('button', { name: 'Online' }).click();
+  await host.page.getByLabel('Your name').fill('Mohammad Tarique');
+  await host.page.getByText('6 players').click();
+  await host.page.getByRole('button', { name: 'Create a room' }).click();
+  const code = (await host.page.locator('h1 + p').textContent())!;
+  await expect(host.page.getByText('Open seat')).toHaveCount(5);
+  await expect(host.page.locator('select')).toHaveCount(0);
+
+  await joinByLink(guest.page, code, 'Guest');
+  const others = await Promise.all(
+    ['Three', 'Four', 'Five', 'Six'].map((name) => joinWithoutPage(baseURL!, code, name)),
+  );
+  await host.page.getByRole('button', { name: 'Start game' }).click();
+  await expect(guest.page.locator('header')).toContainText('0/2 home');
+
+  await host.page.getByRole('button', { name: 'Menu' }).click();
+  await host.page.getByRole('button', { name: 'Pause game' }).click();
+  for (const { page } of [host, guest]) {
+    await expect(page.getByRole('heading', { name: 'Game paused' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Roll' })).toHaveAttribute('aria-disabled', 'true');
+  }
+  await expect(guest.page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  await guest.page.getByRole('button', { name: 'Menu' }).click();
+  await expect(guest.page.getByRole('button', { name: /Pause|Resume/ })).toHaveCount(0);
+  await guest.page.keyboard.press('Escape');
+  // Still paused for someone who comes back.
+  await guest.page.reload();
+  await expect(guest.page.getByText('Waiting for Mohammad Tarique to resume.')).toBeVisible();
+
+  // Nobody moves meanwhile, so this is a good time to look at every size.
+  const players = host.page.locator('header li');
+  const turn = host.page.locator('section[aria-label="Turn"] > div').first();
+  const resume = host.page.getByRole('button', { name: 'Resume' });
+  for (const [width, height] of [
+    [320, 568], [390, 780], [568, 320], [740, 360], [768, 1024], [900, 500], [1000, 620], [1024, 700], [1100, 680], [1280, 720],
+  ] as const) {
+    await host.page.setViewportSize({ width, height });
+    const size = `${width} x ${height}`;
+    await expect(players).toHaveCount(6);
+    for (const player of await players.all()) await expect(player, size).toBeInViewport({ ratio: 1 });
+    await expect(resume, size).toBeInViewport({ ratio: 1 });
+    const last = (await players.last().boundingBox())!;
+    const panel = (await turn.boundingBox())!;
+    expect(panel.y >= last.y + last.height || panel.x >= last.x + last.width, size).toBe(true);
+  }
+  await host.page.setViewportSize({ width: 320, height: 568 });
+  await resume.click();
+  await expect(guest.page.getByRole('heading', { name: 'Game paused' })).toBeHidden();
+  await expect(turn).toBeInViewport({ ratio: 1 });
+
+  await Promise.all([play(host.page), play(guest.page)]);
+  await expect(host.page.locator('header')).toContainText('2/2 home');
+  const winner = await host.page.locator('#results-title').textContent();
+  await expect(guest.page.locator('#results-title')).toHaveText(winner!);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  for (const socket of others) socket.disconnect();
+  await Promise.all([host.close(), guest.close()]);
 });

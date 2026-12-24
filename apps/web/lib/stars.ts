@@ -36,7 +36,9 @@ export interface Photo {
 }
 
 /** Players who sit opposite each other come first, so that they never share a photo. */
-const ORDER: Record<Color, number> = { red: 0, yellow: 1, green: 2, blue: 3 };
+const ORDER: Record<Color, number> = { red: 0, yellow: 1, green: 2, blue: 3, pink: 4, purple: 5 };
+/** Most regions have four stars to show. Later players go round the regions half a tour apart. */
+const PER_REGION = 4;
 
 /** The same shuffle for the same seed, so everyone in a room sees the same photos. */
 function shuffled<T>(items: readonly T[], seed: number): T[] {
@@ -66,7 +68,10 @@ export function starFor(color: Color, gender: Gender, captures: number, deal: nu
     .map((region) => PHOTOS.filter((photo) => photo.region === region && photo.gender === shown))
     .filter((photos) => photos.length > 0);
   if (stages.length === 0) return PHOTOS[ORDER[color] % PHOTOS.length]!;
-  const stage = captures % stages.length;
+  const step = captures % stages.length;
+  const apart = ORDER[color] < PER_REGION ? 0 : Math.floor((stages.length - 1) / 2);
+  // Everyone starts in the first region, which has enough stars for six.
+  const stage = step === 0 ? 0 : ((step - 1 + apart) % (stages.length - 1)) + 1;
   const round = Math.floor(captures / stages.length);
   const photos = shuffled(stages[stage]!, deal * 31 + stage);
   return photos[(ORDER[color] + round) % photos.length]!;

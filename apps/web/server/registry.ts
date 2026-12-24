@@ -1,11 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RULES, rollFrom } from '@ludo/engine';
-import type { Color, Rules } from '@ludo/engine';
+import { DEFAULT_RULES, SIX_PLAYER_RULES, rollFrom } from '@ludo/engine';
+import type { BoardSize, Color, Rules } from '@ludo/engine';
 import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
 import type { GameUpdate, Gender, RoomList, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 import { Room } from './room.ts';
+import type { RoomOptions } from './room.ts';
 
 /** Most rooms shown in each list. */
 const MOST_LISTED = 20;
@@ -56,13 +57,14 @@ export class Registry {
   }
 
   /** Seat someone with strangers who are waiting, or start waiting. */
-  quick(person: Person, teams = false): Entry {
-    const waiting = [...this.rooms.values()].find((room) => room.isGathering(teams));
+  quick(person: Person, teams = false, board: BoardSize = 4): Entry {
+    const waiting = [...this.rooms.values()].find((room) => room.isGathering(teams, board));
     if (waiting) return this.seat(waiting, person);
-    return this.create(person, { ...DEFAULT_RULES, teams }, { isPublic: true });
+    const standard = board === 6 ? SIX_PLAYER_RULES : DEFAULT_RULES;
+    return this.create(person, { ...standard, teams }, { isPublic: true, board });
   }
 
-  create(person: Person, rules: Rules, options: { isPublic?: boolean; listed?: boolean } = {}): Entry {
+  create(person: Person, rules: Rules, options: RoomOptions = {}): Entry {
     if (this.rooms.size >= this.config.maxRooms) throw new RequestError('SERVER_BUSY');
     const code = this.newCode();
     const room: Room = new Room(code, rules, this.config, {

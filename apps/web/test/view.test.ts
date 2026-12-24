@@ -1,7 +1,8 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FOV, START_DIRECTION, dragKind, dragTurn, fitView, homeTurn, restingTurn } from '../lib/camera.ts';
+import { FOV, START_DIRECTION, dragKind, dragTurn, extentOf, fitView, homeTurn, restingTurn } from '../lib/camera.ts';
 import { drop, throwHeight } from '../components/scene/motion.ts';
+import { layoutFor } from '../lib/layout.ts';
 import { tappedToken } from '../lib/taps.ts';
 
 describe('fitView', () => {
@@ -9,16 +10,17 @@ describe('fitView', () => {
     [0, 0.4, 2, -2.7].map((turn) => new Vector3().setFromSphericalCoords(1, polar, turn)),
   );
 
-  it.each([0.46, 1, 1.8])('shows the whole board from any side at aspect %s', (aspect) => {
+  it.each([
+    [4, 0.46], [4, 1], [4, 1.8], [6, 0.46], [6, 1], [6, 1.8],
+  ] as const)('shows the whole board for %i from any side at aspect %s', (size, aspect) => {
+    const layout = layoutFor('red', size);
     for (const direction of [START_DIRECTION, ...directions]) {
-      const { target, distance } = fitView(direction, aspect);
+      const { target, distance } = fitView(direction, aspect, extentOf(layout));
       const camera = new PerspectiveCamera(FOV, aspect);
       camera.position.copy(direction).multiplyScalar(distance).add(target);
       camera.lookAt(target);
       camera.updateMatrixWorld();
-      const seen = [-8, 8].flatMap((x) =>
-        [-8, 8].map((z) => new Vector3(x, 0, z).project(camera)),
-      );
+      const seen = layout.outline(0.5).map(([x, z]) => new Vector3(x, 0, z).project(camera));
       const reach = Math.max(...seen.flatMap((p) => [Math.abs(p.x), Math.abs(p.y)]));
       expect(reach).toBeLessThan(1);
       expect(reach).toBeGreaterThan(0.8);
@@ -68,9 +70,10 @@ describe('dragging', () => {
   });
 
   it('comes to rest square when nearly square', () => {
-    expect(restingTurn(0.1)).toBe(0);
-    expect(restingTurn(-Math.PI / 2 - 0.1)).toBeCloseTo(-Math.PI / 2);
-    expect(restingTurn(0.7)).toBe(0.7);
+    expect(restingTurn(0.1, 4)).toBe(0);
+    expect(restingTurn(-Math.PI / 2 - 0.1, 4)).toBeCloseTo(-Math.PI / 2);
+    expect(restingTurn(0.7, 4)).toBe(0.7);
+    expect(restingTurn(Math.PI / 3 + 0.1, 6)).toBeCloseTo(Math.PI / 3);
   });
 });
 

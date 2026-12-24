@@ -1,4 +1,4 @@
-import { COLORS } from '@ludo/engine';
+import { ALL_COLORS, COLORS } from '@ludo/engine';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PHOTOS } from '../lib/photos.ts';
@@ -35,11 +35,11 @@ describe('starFor', () => {
     }
   });
 
-  it('starts in Bangladesh and visits every region once before starting again', () => {
+  it.each(['red', 'pink'] as const)('starts %s in Bangladesh and tours every region', (color) => {
     for (let deal = 0; deal < 20; deal++) {
       const regions = Array.from(
         { length: REGIONS.length * 2 },
-        (_, captures) => starFor('red', 'man', captures, deal).region,
+        (_, captures) => starFor(color, 'man', captures, deal).region,
       );
       const round = regions.slice(0, REGIONS.length);
       expect(round[0]).toBe('Bangladesh');
@@ -65,6 +65,17 @@ describe('starFor', () => {
     expect(first.size).toBe(bangladesh.length);
     const second = new Set(deals.map((deal) => starFor('red', 'man', 1, deal).region));
     expect(second.size).toBe(REGIONS.length - 1);
+  });
+
+  it('gives six players at the same step six different photos', () => {
+    for (const gender of ['man', 'woman'] as const) {
+      for (let captures = 0; captures < 40; captures++) {
+        for (let deal = 0; deal < 20; deal++) {
+          const files = ALL_COLORS.map((color) => starFor(color, gender, captures, deal).file);
+          expect(new Set(files).size).toBe(6);
+        }
+      }
+    }
   });
 
   it('gives four players at the same step four different photos', () => {

@@ -1,14 +1,20 @@
 import { chooseMove } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
-import { COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
-import type { Color, GameState, Rules } from '@ludo/engine';
+import { BOARDS, COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
+import type { BoardSize, Color, GameState, Rules } from '@ludo/engine';
 import { GENDERS, animationMs, randomName } from '@ludo/protocol';
 import type { Action, GameUpdate, Gender, LiveMatch, OpenRoom, RoomView } from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 
 /** Seats fill in this order, so two players sit opposite each other. */
-const SEAT_ORDER: readonly Color[] = ['red', 'yellow', 'green', 'blue'];
+const SEAT_ORDER: Readonly<Record<BoardSize, readonly Color[]>> = {
+  4: ['red', 'yellow', 'green', 'blue'],
+  6: ['red', 'blue', 'green', 'yellow', 'pink', 'purple'],
+};
+
+/** Six seats take longer to fill than four, so a quick match for six waits this much longer. */
+const SIX_WAIT = 3;
 
 /** Pause before a bot acts, on top of the animation. */
 const BOT_PAUSE_MS = 500;
@@ -61,13 +67,22 @@ export type RoomConfig = Pick<
   | 'quickStartMs'
   | 'quickGraceMs'
   | 'emptyRoomMs'
+  | 'pauseMs'
   | 'pace'
 >;
+
+export interface RoomOptions {
+  board?: BoardSize;
+  /** A quick match between strangers. */
+  isPublic?: boolean;
+  listed?: boolean;
+}
 
 /** One table: its seats, its game and its clock. Knows nothing about sockets. */
 export class Room {
   readonly code: string;
   private readonly isPublic: boolean;
+  private readonly board: BoardSize;
   private readonly rules: Rules;
   private readonly config: RoomConfig;
   private readonly hooks: RoomHooks;
@@ -85,6 +100,9 @@ export class Room {
   private startAt: number | null = null;
   private startTimer: NodeJS.Timeout | undefined;
   private emptyTimer: NodeJS.Timeout | undefined;
+  /** When a paused game carries on by itself, or null when it is not paused. */
+  private pausedUntil: number | null = null;
+  private pauseTimer: NodeJS.Timeout | undefined;
   private closed = false;
   private listed: boolean;
 
@@ -93,10 +111,11 @@ export class Room {
     rules: Rules,
     config: RoomConfig,
     hooks: RoomHooks,
-    { isPublic = false, listed = isPublic }: { isPublic?: boolean; listed?: boolean } = {},
+    { board = 4, isPublic = false, listed = isPublic }: RoomOptions = {},
   ) {
     this.code = code;
     this.isPublic = isPublic;
+    this.board = board;
     this.listed = listed;
     this.rules = rules;
     this.config = config;
@@ -110,8 +129,9 @@ export class Room {
       isPublic: this.isPublic,
       listed: this.listed,
       startMs: this.startAt === null ? null : Math.max(0, this.startAt - Date.now()),
+      board: this.board,
       rules: this.rules,
-      seats: COLORS.flatMap((c) => this.seats.get(c) ?? []).map(
+      seats: this.colors.flatMap((c) => this.seats.get(c) ?? []).map(
         ({ color, name, gender, bot, connected, away }) => ({
           color,
           name,
@@ -126,16 +146,21 @@ export class Room {
       deal: this.deal,
       seq: this.seq,
       turnMs: this.turnMs(),
+      pauseMs: this.pausedUntil === null ? null : Math.max(0, this.pausedUntil - Date.now()),
     };
   }
 
+  private get colors(): readonly Color[] {
+    return BOARDS[this.board].colors;
+  }
+
   /** Whether a quick match of this kind can add someone here. */
-  isGathering(teams: boolean): boolean {
-    return this.isPublic && this.rules.teams === teams && this.hasSpace;
+  isGathering(teams: boolean, board: BoardSize = 4): boolean {
+    return this.isPublic && this.rules.teams === teams && this.board === board && this.hasSpace;
   }
 
   private get hasSpace(): boolean {
-    return !this.game && !this.closed && this.seats.size < SEAT_ORDER.length;
+    return !this.game && !this.closed && this.seats.size < this.board;
   }
 
   /** What strangers see of this room, or null if it is not for them to join. */
@@ -147,8 +172,9 @@ export class Room {
       code: this.code,
       hostName: host.name,
       quick: this.isPublic,
+      board: this.board,
       teams: this.rules.teams,
-      taken: COLORS.filter((c) => this.seats.has(c)),
+      taken: this.colors.filter((c) => this.seats.has(c)),
     };
   }
 
@@ -158,10 +184,11 @@ export class Room {
     if (!this.people().some((s) => s.connected)) return null;
     return {
       code: this.code,
-      players: COLORS.flatMap((c) => this.seats.get(c) ?? []).map(({ color, name }) => ({
+      players: this.colors.flatMap((c) => this.seats.get(c) ?? []).map(({ color, name }) => ({
         color,
         name,
       })),
+      board: this.board,
       teams: this.rules.teams,
       viewers: this.viewers.size,
     };
@@ -195,7 +222,7 @@ export class Room {
   /** Seat a person, who starts out connected. */
   join(name: string, gender: Gender = 'man'): Color {
     if (this.game) throw new RequestError('STARTED');
-    const color = SEAT_ORDER.find((c) => !this.seats.has(c));
+    const color = SEAT_ORDER[this.board].find((c) => !this.seats.has(c));
     if (!color) throw new RequestError('FULL');
     if (this.people().length === 0) this.host = color;
     this.seats.set(color, {
@@ -216,6 +243,8 @@ export class Room {
   setBot(by: Color, color: Color, level: Level | null) {
     this.requireHost(by);
     if (this.game) throw new RequestError('STARTED');
+    // Six seats are only for people.
+    if (this.board === 6 || !this.colors.includes(color)) throw new RequestError('NOT_ALLOWED');
     const seat = this.seats.get(color);
     if (seat && seat.bot === null) throw new RequestError('NOT_ALLOWED');
     if (level === null) this.seats.delete(color);
@@ -241,7 +270,7 @@ export class Room {
 
   /** Move someone to another seat, swapping with whoever has it. This is how partners are chosen. */
   takeSeat(from: Color, to: Color) {
-    if (this.isPublic) throw new RequestError('NOT_ALLOWED');
+    if (this.isPublic || !this.colors.includes(to)) throw new RequestError('NOT_ALLOWED');
     if (this.game) throw new RequestError('STARTED');
     if (from === to) return;
     const seat = this.seats.get(from)!;
@@ -261,8 +290,40 @@ export class Room {
   start(by: Color) {
     this.requireHost(by);
     if (this.game && this.game.phase !== 'over') throw new RequestError('STARTED');
+    if (this.board === 6 && this.people().length < 2) throw new RequestError('NEED_PLAYERS');
     if (this.seats.size < 2) throw new RequestError('NEED_PLAYERS');
+    this.clearLeavers();
     this.begin();
+  }
+
+  /** With six seats, a bot only finishes the game for someone who left. */
+  private clearLeavers() {
+    if (this.board !== 6) return;
+    for (const seat of [...this.seats.values()]) if (seat.bot !== null) this.seats.delete(seat.color);
+  }
+
+  /** Stop the game for everyone, or carry on. */
+  setPaused(by: Color, paused: boolean) {
+    this.requireHost(by);
+    if (!this.game || this.game.phase === 'over') throw new RequestError('NOT_ALLOWED');
+    if (paused === (this.pausedUntil !== null)) return;
+    if (!paused) {
+      this.resume();
+      return;
+    }
+    clearTimeout(this.turnTimer);
+    this.pausedUntil = Date.now() + this.config.pauseMs;
+    this.pauseTimer = setTimeout(() => this.resume(), this.config.pauseMs);
+    this.changed();
+  }
+
+  private resume() {
+    clearTimeout(this.pauseTimer);
+    this.pausedUntil = null;
+    // A whole turn again, since nobody sits ready while the game is paused.
+    this.deadline = Date.now() + this.config.turnMs;
+    this.schedule();
+    this.changed();
   }
 
   private begin() {
@@ -276,7 +337,7 @@ export class Room {
       seat.handedOver = false;
       seat.missed = 0;
     }
-    this.game = createGame([...this.seats.keys()], this.rules);
+    this.game = createGame([...this.seats.keys()], this.rules, this.board);
     this.deal = Math.floor(Math.random() * 100_000);
     this.seq++;
     this.deadline = Date.now() + this.config.turnMs;
@@ -290,6 +351,7 @@ export class Room {
     this.game = null;
     this.seq++;
     this.sendViewersAway();
+    this.clearLeavers();
     for (const seat of this.people()) {
       seat.away = false;
       if (!seat.connected) this.freeSeatLater(seat);
@@ -300,7 +362,7 @@ export class Room {
   /** Play a person's request, after checking that it is theirs to make. */
   play(by: Color, seq: number, action: { kind: 'roll' } | { kind: 'move'; token: number }) {
     const { game } = this;
-    if (!game || game.current !== by || seq !== this.seq) throw new RequestError('NOT_ALLOWED');
+    if (!game || game.current !== by || seq !== this.seq || this.pausedUntil !== null) throw new RequestError('NOT_ALLOWED');
     const seat = this.seats.get(by)!;
     // Once time is up the bot finishes this step, or a player could stall forever.
     if (seat.away || Date.now() >= this.deadline) throw new RequestError('NOT_ALLOWED');
@@ -378,6 +440,7 @@ export class Room {
     clearTimeout(this.turnTimer);
     clearTimeout(this.emptyTimer);
     clearTimeout(this.startTimer);
+    clearTimeout(this.pauseTimer);
     for (const seat of this.seats.values()) clearTimeout(seat.lobbyTimer);
     this.sendViewersAway();
     this.hooks.onClosed();
@@ -420,8 +483,8 @@ export class Room {
       this.startAt = null;
       return;
     }
-    const full = present === SEAT_ORDER.length;
-    const startAt = Date.now() + (full ? FULL_ROOM_MS : this.config.quickStartMs);
+    const wait = this.config.quickStartMs * (this.board === 6 ? SIX_WAIT : 1);
+    const startAt = Date.now() + (present === this.board ? FULL_ROOM_MS : wait);
     if (this.startAt !== null && this.startAt <= startAt) return;
     this.startAt = startAt;
     clearTimeout(this.startTimer);
@@ -436,7 +499,7 @@ export class Room {
   }
 
   private turnMs(): number | null {
-    if (!this.game || this.game.phase === 'over') return null;
+    if (!this.game || this.game.phase === 'over' || this.pausedUntil !== null) return null;
     const seat = this.seats.get(this.game.current)!;
     if (seat.bot !== null || seat.away) return null;
     return Math.max(0, this.deadline - Date.now());
@@ -462,7 +525,7 @@ export class Room {
   /** Set the timer for whatever happens next if the current player does nothing. */
   private schedule(animation = 0) {
     clearTimeout(this.turnTimer);
-    if (!this.game || this.game.phase === 'over') return;
+    if (!this.game || this.game.phase === 'over' || this.pausedUntil !== null) return;
     const seat = this.seats.get(this.game.current)!;
     const now = Date.now();
 

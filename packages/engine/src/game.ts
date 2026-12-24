@@ -1,37 +1,34 @@
-import {
-  COLORS,
-  HOME,
-  LAST_RING_PROGRESS,
-  SAFE_SQUARES,
-  TOKENS_PER_PLAYER,
-  YARD,
-  ringIndex,
-} from './board.ts';
-import type { Color } from './board.ts';
-import { moverOf, sideOf } from './teams.ts';
+import { BOARDS, TOKENS_PER_PLAYER, YARD, boardOf, perColor, ringIndex } from './board.ts';
+import type { BoardSize, Color } from './board.ts';
+import { hasFinished, moverOf, sideOf } from './teams.ts';
 import { DEFAULT_RULES, RuleError } from './types.ts';
 import type { GameEvent, GameState, Move, Result, Rules, TokenRef } from './types.ts';
 
-export function createGame(colors: readonly Color[], rules: Partial<Rules> = {}): GameState {
-  const players = COLORS.filter((c) => colors.includes(c));
+export function createGame(
+  colors: readonly Color[],
+  rules: Partial<Rules> = {},
+  board: BoardSize = 4,
+): GameState {
+  const players = BOARDS[board].colors.filter((c) => colors.includes(c));
   if (players.length !== colors.length || players.length < 2) {
-    throw new RuleError('INVALID_PLAYERS', 'A game needs 2 to 4 different colours');
+    throw new RuleError('INVALID_PLAYERS', `A game needs 2 to ${board} of its board's colours`);
   }
-  if (rules.teams && players.length !== COLORS.length) {
-    throw new RuleError('INVALID_PLAYERS', 'A team game needs all 4 colours');
+  if (rules.teams && (board !== 4 || players.length !== 4)) {
+    throw new RuleError('INVALID_PLAYERS', 'A team game needs the board for 4, with every colour');
   }
-  const yard = (c: Color) =>
-    players.includes(c) ? Array<number>(TOKENS_PER_PLAYER).fill(YARD) : [];
   return {
+    board,
     rules: { ...DEFAULT_RULES, ...rules },
     players,
-    tokens: { red: yard('red'), green: yard('green'), yellow: yard('yellow'), blue: yard('blue') },
+    tokens: perColor((c) =>
+      players.includes(c) ? Array<number>(TOKENS_PER_PLAYER).fill(YARD) : [],
+    ),
     current: players[0]!,
     phase: 'roll',
     die: null,
     consecutiveSixes: 0,
-    sinceSix: { red: 0, green: 0, yellow: 0, blue: 0 },
-    captures: { red: 0, green: 0, yellow: 0, blue: 0 },
+    sinceSix: perColor(() => 0),
+    captures: perColor(() => 0),
     ranking: [],
   };
 }
@@ -40,10 +37,11 @@ export function createGame(colors: readonly Color[], rules: Partial<Rules> = {})
 function opponentsAt(state: GameState, color: Color, square: number): TokenRef[] {
   const found: TokenRef[] = [];
   const side = sideOf(state, color);
+  const board = boardOf(state);
   for (const other of state.players) {
     if (side.includes(other)) continue;
     state.tokens[other].forEach((progress, token) => {
-      if (ringIndex(other, progress) === square) found.push({ color: other, token });
+      if (ringIndex(board, other, progress) === square) found.push({ color: other, token });
     });
   }
   return found;
@@ -54,9 +52,10 @@ function opponentsAt(state: GameState, color: Color, square: number): TokenRef[]
  * two opponents there are a pair. Nobody can land on one, and with `blocks` nobody can pass one.
  */
 function isBlocked(state: GameState, color: Color, from: number, to: number): boolean {
-  for (let p = state.rules.blocks ? from + 1 : to; p <= Math.min(to, LAST_RING_PROGRESS); p++) {
-    const square = ringIndex(color, p)!;
-    if (!SAFE_SQUARES.has(square) && opponentsAt(state, color, square).length >= 2) return true;
+  const board = boardOf(state);
+  for (let p = state.rules.blocks ? from + 1 : to; p <= Math.min(to, board.lastRing); p++) {
+    const square = ringIndex(board, color, p)!;
+    if (!board.safe.has(square) && opponentsAt(state, color, square).length >= 2) return true;
   }
   return false;
 }
@@ -66,17 +65,18 @@ export function legalMoves(state: GameState): Move[] {
   const { die } = state;
   if (state.phase !== 'move' || die === null) return [];
   const color = moverOf(state);
+  const board = boardOf(state);
 
   const moves: Move[] = [];
   state.tokens[color].forEach((from, token) => {
     if (from === YARD && die !== 6) return;
     const to = from === YARD ? 0 : from + die;
-    if (to > HOME) return;
+    if (to > board.home) return;
     if (isBlocked(state, color, from, to)) return;
 
-    const square = ringIndex(color, to);
+    const square = ringIndex(board, color, to);
     const captures =
-      square === null || SAFE_SQUARES.has(square) ? [] : opponentsAt(state, color, square);
+      square === null || board.safe.has(square) ? [] : opponentsAt(state, color, square);
     moves.push({ color, token, from, to, captures });
   });
   return moves;
@@ -155,6 +155,7 @@ export function applyMove(state: GameState, token: number): Result {
 
   const { rules, current } = state;
   const { color } = move;
+  const { home } = boardOf(state);
   const tokens: Record<Color, readonly number[]> = { ...state.tokens };
   tokens[color] = tokens[color].with(token, move.to);
   for (const hit of move.captures) tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);
@@ -166,7 +167,7 @@ export function applyMove(state: GameState, token: number): Result {
       : state.captures;
   let moved: GameState = { ...state, tokens, captures };
 
-  if (tokens[color].every((p) => p === HOME)) {
+  if (hasFinished(moved, color)) {
     const ranking = [...state.ranking, color];
     events.push({ type: 'finished', color, place: ranking.length });
     moved = { ...moved, ranking };
@@ -175,6 +176,8 @@ export function applyMove(state: GameState, token: number): Result {
       events.push({ type: 'gameOver', ranking: final });
       return { state: { ...moved, ranking: final, phase: 'over', die: null }, events };
     }
+    // In a shorter game some tokens are left over. They get out of everyone's way.
+    tokens[color] = tokens[color].map((p) => (p === home ? p : YARD));
     // In a team game the turn goes on as usual, now with the partner's tokens.
     if (!rules.teams) return after(events, passTurn(moved));
   }
@@ -182,6 +185,6 @@ export function applyMove(state: GameState, token: number): Result {
   const bonus =
     state.die === 6 ||
     (rules.bonusOnCapture && move.captures.length > 0) ||
-    (rules.bonusOnHome && move.to === HOME);
+    (rules.bonusOnHome && move.to === home);
   return after(events, bonus ? rollAgain(moved) : passTurn(moved));
 }
