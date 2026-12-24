@@ -13,7 +13,8 @@ export const viewport: Viewport = { themeColor: '#12312e', viewportFit: 'cover' 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-AU">
-      <body>{children}</body>
+      {/* Some browser extensions add attributes here before React starts, which it would report. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

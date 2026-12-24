@@ -3,6 +3,7 @@
 import type { Leader, Leaders, Period } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import { loadLeaders } from '../lib/online.ts';
+import { HomeButton } from './HomeButton.tsx';
 import { Modal } from './Modal.tsx';
 import { Segmented } from './Segmented.tsx';
 
@@ -114,13 +115,9 @@ export function Leaderboard() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="key-quiet mt-4 w-full animate-rise py-3 [animation-delay:340ms]"
-      >
-        Leaderboard
-      </button>
+      <HomeButton label="Leaderboard" onClick={() => setOpen(true)}>
+        <path d="M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0zM7.5 5.5h-3v1a4 4 0 0 0 3.4 4M16.5 5.5h3v1a4 4 0 0 1-3.4 4M12 14v3.5M8.5 20.5h7M12 17.5c-1.4 0-2.2 1.2-2.2 3h4.4c0-1.8-.8-3-2.2-3z" />
+      </HomeButton>
       {open && (
         <Modal title="Leaderboard" onClose={() => setOpen(false)}>
           <Panel />

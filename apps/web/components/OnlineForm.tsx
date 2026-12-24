@@ -1,5 +1,6 @@
 'use client';
 
+import { BOARDS } from '@ludo/engine';
 import type { BoardSize, Rules } from '@ludo/engine';
 import { CODE_LENGTH, randomName } from '@ludo/protocol';
 import type { Gender } from '@ludo/protocol';
@@ -11,13 +12,20 @@ import { Expander } from './Expander.tsx';
 import { GameTypeField } from './GameTypeField.tsx';
 import type { GameType } from './GameTypeField.tsx';
 import { GenderField } from './GenderField.tsx';
+import type { Table } from './HomeBoard.tsx';
 import { LengthField } from './LengthField.tsx';
 import { PublicRooms } from './PublicRooms.tsx';
 import { RulesFields, STANDARD_RULES, rulesSummary } from './RulesFields.tsx';
 
 const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
 
-export function OnlineForm({ invite }: { invite: string }) {
+export function OnlineForm({
+  invite,
+  onTable,
+}: {
+  invite: string;
+  onTable: (table: Table) => void;
+}) {
   const busy = useOnline((s) => s.busy);
   const create = useOnline((s) => s.create);
   const join = useOnline((s) => s.join);
@@ -39,6 +47,12 @@ export function OnlineForm({ invite }: { invite: string }) {
   const setRules = (next: Rules) => setAllRules({ ...allRules, [board]: next });
   const [listed, setListed] = useState(false);
 
+  // A full table, with the player's own choice in the yard nearest them.
+  useEffect(() => {
+    const everyone = BOARDS[board].colors.map((c) => [c, c === 'red' ? gender : 'man']);
+    onTable({ size: board, genders: Object.fromEntries(everyone) });
+  }, [onTable, board, gender]);
+
   const named = name.trim() !== '';
 
   function submitJoin(event: FormEvent) {
@@ -48,59 +62,62 @@ export function OnlineForm({ invite }: { invite: string }) {
 
   return (
     <div className="space-y-5">
-      <label className="block">
-        <span className="mb-2 block font-semibold">Your name</span>
-        <input
-          type="text"
-          className={FIELD}
-          maxLength={16}
-          autoComplete="off"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            saveName(e.target.value);
-          }}
-          onFocus={(e) => e.target.select()}
-        />
-        <span className="mt-1.5 block text-sm text-muted">
-          Other players see this. A nickname is fine.
-        </span>
-      </label>
-
       <div>
-        <GenderField
-          label="You are a"
-          name="gender"
-          value={gender}
-          onChange={(chosen) => {
-            setGender(chosen);
-            saveGender(chosen);
-          }}
-        />
-        <p className="mt-1.5 text-sm text-muted">
-          Men get actresses in their yard, and women get actors. Each capture brings a new star.
+        <div className="grid gap-x-4 gap-y-3 @min-[30rem]:grid-cols-[1fr_12rem]">
+          <label className="block">
+            <span className="mb-2 block font-semibold">Your name</span>
+            <input
+              type="text"
+              className={FIELD}
+              maxLength={16}
+              autoComplete="off"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                saveName(e.target.value);
+              }}
+              onFocus={(e) => e.target.select()}
+            />
+          </label>
+          <div className="self-end">
+            <GenderField
+              label="You are a"
+              name="gender"
+              value={gender}
+              onChange={(chosen) => {
+                setGender(chosen);
+                saveGender(chosen);
+              }}
+            />
+          </div>
+        </div>
+        <p className="mt-2 text-sm text-muted">
+          Other players see your name, and a nickname is fine. Men get actresses in their yard, and
+          women get actors. Each capture brings a new star.
         </p>
       </div>
 
       {!invite && (
         <div className="space-y-3">
           <GameTypeField value={type} onChange={setType} />
-          <button
-            type="button"
-            disabled={!named || busy}
-            onClick={() => void quick(name, gender, { board, teams })}
-            className="key w-full py-3.5 text-lg"
-          >
-            Quick match
-          </button>
-          <button
-            type="button"
-            disabled={!named || busy}
-            onClick={() => void create(name, gender, rules, { board, listed })}
-            className="key-quiet w-full py-3 text-lg"
-          >
-            Create a room
-          </button>
+          <div className="grid gap-3 @min-[30rem]:grid-cols-2">
+            <button
+              type="button"
+              disabled={!named || busy}
+              onClick={() => void quick(name, gender, { board, teams })}
+              className="key w-full py-3.5 text-lg"
+            >
+              Quick match
+            </button>
+            <button
+              type="button"
+              disabled={!named || busy}
+              onClick={() => void create(name, gender, rules, { board, listed })}
+              className="key-quiet w-full py-3.5 text-lg"
+            >
+              Create a room
+            </button>
+          </div>
           <p className="text-sm text-muted">
             Quick match finds whoever is online now. A room is for playing with friends.
             {board === 6 && ' Six players have their own board, and two or more can start.'}

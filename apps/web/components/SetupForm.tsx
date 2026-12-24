@@ -16,6 +16,7 @@ import { GameTypeField } from './GameTypeField.tsx';
 import type { GameType } from './GameTypeField.tsx';
 import { GenderField } from './GenderField.tsx';
 import { RulesFields, rulesSummary } from './RulesFields.tsx';
+import type { Table } from './HomeBoard.tsx';
 import { SeatList } from './SeatList.tsx';
 
 type Pick = Seat | 'none';
@@ -23,7 +24,7 @@ type Pick = Seat | 'none';
 /** Six players are only for online rooms. */
 const TYPES: readonly GameType[] = ['four', 'teams'];
 
-export function SetupForm() {
+export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
   const start = useGame((s) => s.start);
   const [picked, setPicked] = useState<Record<Color, Pick>>(() => ({
     ...perColor((): Pick => 'none'),
@@ -53,6 +54,11 @@ export function SetupForm() {
   const colors = COLORS.filter((c) => seats[c] !== 'none');
   const ready = colors.length >= 2;
   const owner = colors.find((c) => seats[c] === 'person');
+
+  useEffect(() => {
+    const playing = COLORS.filter((color) => teams || picked[color] !== 'none');
+    onTable({ size: 4, genders: Object.fromEntries(playing.map((c) => [c, genders[c]])) });
+  }, [onTable, picked, teams, genders]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -127,7 +133,7 @@ export function SetupForm() {
                   />
                 )}
                 {seats[color] === 'person' && (
-                  <div className="w-full animate-fade pl-25">
+                  <div className="w-full animate-fade pl-25 @min-[30rem]:w-42 @min-[30rem]:pl-0">
                     <GenderField
                       label={`${label} is a`}
                       name={`gender-${color}`}
@@ -153,7 +159,7 @@ export function SetupForm() {
       </Expander>
 
       {/* Stays in reach on screens too short for the whole form. */}
-      <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10">
+      <div className="sticky bottom-0 z-10 -mx-4 -mt-3 -mb-4 rounded-b-2xl bg-linear-to-t from-[#0b2523] from-70% to-transparent px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] seated:-mx-6 seated:-mb-6 seated:px-6 seated:pb-6">
         <button
           type="submit"
           disabled={!ready}

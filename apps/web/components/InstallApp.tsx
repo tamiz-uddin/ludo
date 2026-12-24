@@ -2,28 +2,24 @@
 
 import { useSyncExternalStore } from 'react';
 import { install, installsFromShareMenu, useInstall } from '../lib/pwa.ts';
+import { HomeButton } from './HomeButton.tsx';
 
 const noSubscription = () => () => {};
 
 /** Offers to put the game on the home screen, where the browser allows it. */
 export function InstallApp() {
   const offered = useInstall((s) => s.offer !== null);
-  const manual = useSyncExternalStore(noSubscription, installsFromShareMenu, () => false);
-  if (offered) {
-    return (
-      <button
-        type="button"
-        onClick={() => void install()}
-        className="key-quiet mt-5 w-full animate-fade py-3"
-      >
-        Install app
-      </button>
-    );
-  }
-  if (!manual) return null;
+  if (!offered) return null;
   return (
-    <p className="mt-6 text-center text-sm text-muted">
-      To install, open the Share menu and choose Add to Home Screen.
-    </p>
+    <HomeButton label="Install app" onClick={() => void install()}>
+      <path d="M12 3.5v11m0 0 4.5-4.5M12 14.5 7.5 10M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16" />
+    </HomeButton>
   );
+}
+
+/** How to do the same in browsers that only offer it in a menu. */
+export function InstallHint() {
+  const manual = useSyncExternalStore(noSubscription, installsFromShareMenu, () => false);
+  if (!manual) return null;
+  return <p>To install, open the Share menu and choose Add to Home Screen.</p>;
 }

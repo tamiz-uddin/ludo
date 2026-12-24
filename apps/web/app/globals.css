@@ -9,6 +9,12 @@
 /* A wide screen without the height for six players at full size. */
 @custom-variant snug (@media (min-aspect-ratio: 5/4) and (max-height: 42rem));
 
+/* Menus: room for two columns. */
+@custom-variant split (@media (min-width: 64rem) or ((min-width: 35rem) and (min-aspect-ratio: 5/4)));
+
+/* Menus: room for a large picture of the board, with a lobby's players around it. */
+@custom-variant seated (@media (min-width: 72rem) and (min-height: 38rem));
+
 @theme {
   --color-table: #12312e;
   --color-panel: #0c2321;

@@ -7,7 +7,7 @@ export function InviteLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}/?room=${code}`;
   // Browsers only offer sharing and the clipboard on secure pages, so fall back to the link itself.
-  if (!navigator.clipboard) return <p className="text-sm break-all select-all">{link}</p>;
+  if (!navigator.clipboard) return <p className="w-full text-sm break-all select-all">{link}</p>;
   return (
     <div className="flex flex-wrap gap-2">
       {'share' in navigator && (
@@ -32,7 +32,7 @@ export function InviteLink({ code }: { code: string }) {
           );
         }}
       >
-        {copied ? 'Link copied' : 'Copy invite link'}
+        {copied ? 'Link copied' : 'Copy link'}
       </button>
     </div>
   );
