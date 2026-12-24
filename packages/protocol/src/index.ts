@@ -130,6 +130,8 @@ export interface RoomView {
   viewers: number;
   /** Null in the lobby. */
   game: GameState | null;
+  /** A new random number for each game, which decides the photos on everyone's board. */
+  deal: number;
   /** Goes up by one with every game change. */
   seq: number;
   /** Time left for the current turn, or null when no person is on the clock. */

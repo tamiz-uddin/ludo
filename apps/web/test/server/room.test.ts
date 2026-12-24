@@ -43,6 +43,18 @@ describe('lobby', () => {
     expect(room.view().seats.map((s) => s.color)).toEqual(['red', 'yellow']);
   });
 
+  it('picks new photos for each game, the same for everyone in the room', () => {
+    const deals = [0.25, 0.75].map((random) => {
+      const { room, lastState } = setup();
+      const spy = vi.spyOn(Math, 'random').mockReturnValue(random);
+      room.start('red');
+      spy.mockRestore();
+      expect(lastState().deal).toBe(room.view().deal);
+      return room.view().deal;
+    });
+    expect(deals).toEqual([25_000, 75_000]);
+  });
+
   it('refuses a fifth player, and anyone once the game has started', () => {
     const { room } = setup();
     room.join('C');

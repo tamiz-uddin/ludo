@@ -167,7 +167,7 @@ function refresh() {
     names,
     seats,
     genders,
-    deal: [...room.code].reduce((sum, letter) => sum + letter.charCodeAt(0), 0),
+    deal: room.deal,
     inControl: me !== null && connected && !room.seats.find((s) => s.color === me)?.away,
     request: {
       roll: (seq) => request('game:roll', { seq }),

@@ -17,10 +17,10 @@ describe('photos', () => {
 });
 
 describe('regions', () => {
-  it.each([...REGIONS])('%s has four men and four women', (region) => {
+  it.each([...REGIONS])('%s has at least four men and four women', (region) => {
     for (const gender of ['man', 'woman'] as const) {
       const photos = PHOTOS.filter((p) => p.region === region && p.gender === gender);
-      expect(photos).toHaveLength(4);
+      expect(photos.length).toBeGreaterThanOrEqual(4);
     }
   });
 });
@@ -35,22 +35,36 @@ describe('starFor', () => {
     }
   });
 
-  it('starts in Bangladesh and moves on one region with each capture', () => {
-    for (const gender of ['man', 'woman'] as const) {
-      const regions = REGIONS.map((_, captures) => starFor('red', gender, captures, 0).region);
-      expect(regions).toEqual([...REGIONS]);
+  it('starts in Bangladesh and visits every region once before starting again', () => {
+    for (let deal = 0; deal < 20; deal++) {
+      const regions = Array.from(
+        { length: REGIONS.length * 2 },
+        (_, captures) => starFor('red', 'man', captures, deal).region,
+      );
+      const round = regions.slice(0, REGIONS.length);
+      expect(round[0]).toBe('Bangladesh');
+      expect(new Set(round).size).toBe(REGIONS.length);
+      expect(regions.slice(REGIONS.length)).toEqual(round);
     }
   });
 
-  it('starts again in Bangladesh after Korea, and repeats no photo for four rounds', () => {
+  it('repeats no photo for four rounds', () => {
     for (const gender of ['man', 'woman'] as const) {
-      const photos = Array.from({ length: 25 }, (_, captures) => starFor('red', gender, captures, 0));
-      expect(photos.map((p) => p.region)).toEqual(
-        photos.map((_, captures) => REGIONS[captures % REGIONS.length]),
+      const files = Array.from(
+        { length: REGIONS.length * 4 },
+        (_, captures) => starFor('red', gender, captures, 5).file,
       );
-      expect(new Set(photos.slice(0, 24).map((p) => p.file)).size).toBe(24);
-      expect(photos[24]).toBe(photos[0]);
+      expect(new Set(files).size).toBe(files.length);
     }
+  });
+
+  it('changes the photos and the order of the regions from game to game', () => {
+    const deals = Array.from({ length: 200 }, (_, deal) => deal);
+    const first = new Set(deals.map((deal) => starFor('red', 'man', 0, deal).file));
+    const bangladesh = PHOTOS.filter((p) => p.region === 'Bangladesh' && p.gender === 'woman');
+    expect(first.size).toBe(bangladesh.length);
+    const second = new Set(deals.map((deal) => starFor('red', 'man', 1, deal).region));
+    expect(second.size).toBe(REGIONS.length - 1);
   });
 
   it('gives four players at the same step four different photos', () => {

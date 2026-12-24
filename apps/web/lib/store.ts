@@ -172,7 +172,7 @@ function replay(game: GameState, update: GameUpdate): Pending | null {
 }
 
 export const DEFAULT_GENDERS: Genders = { red: 'man', green: 'man', yellow: 'man', blue: 'man' };
-const newDeal = () => Math.floor(Math.random() * 1000);
+const newDeal = () => Math.floor(Math.random() * 100_000);
 
 export const useGame = create<GameStore>((set, get) => ({
   game: null,

@@ -73,6 +73,7 @@ export class Room {
   private host: Color = 'red';
   private game: GameState | null = null;
   private seq = 0;
+  private deal = 0;
   /** When the current player runs out of time. */
   private deadline = 0;
   private turnTimer: NodeJS.Timeout | undefined;
@@ -118,6 +119,7 @@ export class Room {
       ),
       viewers: this.viewers.size,
       game: this.game,
+      deal: this.deal,
       seq: this.seq,
       turnMs: this.turnMs(),
     };
@@ -239,6 +241,7 @@ export class Room {
       seat.missed = 0;
     }
     this.game = createGame([...this.seats.keys()], this.rules);
+    this.deal = Math.floor(Math.random() * 100_000);
     this.seq++;
     this.deadline = Date.now() + this.config.turnMs;
     this.schedule();

@@ -49,7 +49,9 @@ is the first person's yard, and viewers see red at the top left.
 ## Board photos
 
 Men see actresses in their yard and women see actors. Everyone starts in Bangladesh, and each capture moves that player
-to the next region: India, Tamil, Hollywood, Russia, Korea, then Bangladesh again with another photo. `apps/web/lib/photos.ts` lists the pictures, which are in
+to another region: India, Pakistan, Tamil, Turkey, Hollywood, Spain, Russia, Norway, Italy, Brazil and Korea, then
+Bangladesh again with another photo. Each game picks its own stars and its own order of regions, the same for everyone in
+the room. `apps/web/lib/photos.ts` lists the pictures, which are in
 `apps/web/public/board`. To add one, put a square picture about 640 pixels wide there and add a line with its region and
 who it shows. Give the author and licence of any photo you did not take, and `/credits` will show them.
 

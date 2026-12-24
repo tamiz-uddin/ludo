@@ -178,10 +178,12 @@ test('a stranger joins a listed room from the list', async ({ browser }) => {
 
 test('a guest watches a live match, through a refresh, until it ends', async ({ browser }) => {
   const host = await openPlayer(browser);
+  const guest = await openPlayer(browser);
   const viewer = await openPlayer(browser);
   const code = await createRoom(host.page, 'Star Host');
   await host.page.getByLabel('Show in open rooms').click();
-  await host.page.getByLabel('Yellow seat').selectOption('easy');
+  // A person, because a bot answers at once here and its turn would replace the message below.
+  await joinByLink(guest.page, code, 'Guest');
   await host.page.getByRole('button', { name: 'Start game' }).click();
   await expect(host.page.locator('header')).toContainText('Star Host');
 
@@ -206,12 +208,14 @@ test('a guest watches a live match, through a refresh, until it ends', async ({ 
   await viewer.page.getByRole('button', { name: 'Join room' }).click();
   await viewer.page.getByRole('button', { name: 'Watch it' }).click();
   await expect(viewer.page.locator('header')).toContainText('Star Host');
-  await host.page.getByRole('button', { name: 'Menu' }).click();
-  await host.page.getByRole('button', { name: 'Leave' }).click();
-  await host.page.getByRole('button', { name: 'Leave for good' }).click();
+  for (const { page } of [guest, host]) {
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await page.getByRole('button', { name: 'Leave for good' }).click();
+  }
   await expect(viewer.page.locator('p[role=alert]')).toContainText('That match is over.');
-  expect([...host.errors, ...viewer.errors]).toEqual([]);
-  await Promise.all([host.close(), viewer.close()]);
+  expect([...host.errors, ...guest.errors, ...viewer.errors]).toEqual([]);
+  await Promise.all([host.close(), guest.close(), viewer.close()]);
 });
 
 test('explains why joining failed', async ({ page }) => {

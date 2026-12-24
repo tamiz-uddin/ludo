@@ -2,8 +2,21 @@ import type { Color } from '@ludo/engine';
 import type { Gender } from '@ludo/protocol';
 import { PHOTOS } from './photos.ts';
 
-/** Where a player's photos come from, in order. Each capture moves them to the next. */
-export const REGIONS = ['Bangladesh', 'India', 'Tamil', 'Hollywood', 'Russia', 'Korea'] as const;
+/** Where the photos come from. Each capture moves a player to another one. See `starFor`. */
+export const REGIONS = [
+  'Bangladesh',
+  'India',
+  'Pakistan',
+  'Tamil',
+  'Turkey',
+  'Hollywood',
+  'Spain',
+  'Russia',
+  'Norway',
+  'Italy',
+  'Brazil',
+  'Korea',
+] as const;
 export type Region = (typeof REGIONS)[number];
 
 export interface Photo {
@@ -25,18 +38,36 @@ export interface Photo {
 /** Players who sit opposite each other come first, so that they never share a photo. */
 const ORDER: Record<Color, number> = { red: 0, yellow: 1, green: 2, blue: 3 };
 
+/** The same shuffle for the same seed, so everyone in a room sees the same photos. */
+function shuffled<T>(items: readonly T[], seed: number): T[] {
+  const result = [...items];
+  let state = seed;
+  for (let i = result.length - 1; i > 0; i--) {
+    // Mulberry32, a small random number generator.
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    const j = ((t ^ (t >>> 14)) >>> 0) % (i + 1);
+    [result[i], result[j]] = [result[j]!, result[i]!];
+  }
+  return result;
+}
+
 /**
- * The photo in a player's yard. Men see actresses and women see actors. `deal` varies the choice
- * from game to game. After the last region they start again at the first, with another photo.
+ * The photo in a player's yard. Men see actresses and women see actors. Everyone starts in
+ * Bangladesh. `deal` is new for each game, and decides which stars are in it and the order of the
+ * other regions. After the last region they start again at the first, with another photo.
  */
 export function starFor(color: Color, gender: Gender, captures: number, deal: number): Photo {
   const shown: Gender = gender === 'man' ? 'woman' : 'man';
+  const [first, ...others] = REGIONS;
   // A region without photos is skipped, so the game still works if some are removed.
-  const stages = REGIONS.map((region) =>
-    PHOTOS.filter((photo) => photo.region === region && photo.gender === shown),
-  ).filter((photos) => photos.length > 0);
+  const stages = [first, ...shuffled(others, deal)]
+    .map((region) => PHOTOS.filter((photo) => photo.region === region && photo.gender === shown))
+    .filter((photos) => photos.length > 0);
   if (stages.length === 0) return PHOTOS[ORDER[color] % PHOTOS.length]!;
-  const photos = stages[captures % stages.length]!;
+  const stage = captures % stages.length;
   const round = Math.floor(captures / stages.length);
-  return photos[(ORDER[color] + deal + round) % photos.length]!;
+  const photos = shuffled(stages[stage]!, deal * 31 + stage);
+  return photos[(ORDER[color] + round) % photos.length]!;
 }
