@@ -44,7 +44,6 @@ function Row({
   );
 }
 
-const LIST = 'max-h-80 space-y-2 overflow-y-auto';
 const BUTTON = 'key-quiet shrink-0 px-4 py-2';
 
 /** Rooms strangers can join and matches they can watch, kept up to date while on screen. */
@@ -63,77 +62,58 @@ export function PublicRooms({
   useEffect(() => watchRooms(setRooms), []);
 
   return (
-    <>
-      <section aria-labelledby="open-rooms" className="border-t border-line pt-6">
-        <h2 id="open-rooms" className="mb-2 font-semibold">
-          Open rooms
-        </h2>
-        {rooms && rooms.open.length > 0 ? (
-          <ul className={LIST}>
-            {rooms.open.map((room) => (
+    <section aria-labelledby="public-rooms" className="border-t border-line pt-5">
+      <h2 id="public-rooms" className="mb-2 font-semibold">
+        Open rooms and live matches
+      </h2>
+      {rooms && rooms.open.length + rooms.live.length > 0 ? (
+        <ul className="max-h-96 space-y-2 overflow-y-auto">
+          {rooms.open.map((room) => (
+            <Row
+              key={room.code}
+              title={room.hostName}
+              colors={room.taken}
+              detail={`${room.taken.length} of ${COLORS.length} seats taken${room.quick ? ', starts by itself' : ''}`}
+            >
+              <button
+                type="button"
+                disabled={!canJoin}
+                onClick={() => onJoin(room)}
+                className={BUTTON}
+              >
+                Join<span className="sr-only"> {room.hostName}</span>
+              </button>
+            </Row>
+          ))}
+          {rooms.live.map((match) => {
+            const names = match.players.map((p) => p.name).join(', ');
+            const viewers = `${match.viewers} ${match.viewers === 1 ? 'viewer' : 'viewers'}`;
+            return (
               <Row
-                key={room.code}
-                title={room.hostName}
-                colors={room.taken}
-                detail={`${room.taken.length} of ${COLORS.length} seats taken${room.quick ? ', starts by itself' : ''}`}
+                key={match.code}
+                title={names}
+                colors={match.players.map((p) => p.color)}
+                detail={match.viewers === 0 ? 'Playing now' : `Playing now, ${viewers}`}
               >
                 <button
                   type="button"
-                  disabled={!canJoin}
-                  onClick={() => onJoin(room)}
+                  disabled={!canWatch}
+                  onClick={() => onWatch(match)}
                   className={BUTTON}
                 >
-                  Join<span className="sr-only"> {room.hostName}</span>
+                  Watch<span className="sr-only"> {names}</span>
                 </button>
               </Row>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted">
-            {rooms === undefined && 'Looking for rooms.'}
-            {rooms === null && "Can't reach the game server. Trying again."}
-            {rooms && 'No open rooms right now. Start a quick match, or create a room below.'}
-          </p>
-        )}
-      </section>
-
-      {rooms && (
-        <section aria-labelledby="live-matches" className="border-t border-line pt-6">
-          <h2 id="live-matches" className="mb-2 font-semibold">
-            Live matches
-          </h2>
-          {rooms.live.length > 0 ? (
-            <ul className={LIST}>
-              {rooms.live.map((match) => {
-                const names = match.players.map((p) => p.name).join(', ');
-                return (
-                  <Row
-                    key={match.code}
-                    title={names}
-                    colors={match.players.map((p) => p.color)}
-                    detail={
-                      match.viewers === 0
-                        ? 'Playing now'
-                        : `${match.viewers} ${match.viewers === 1 ? 'viewer' : 'viewers'}`
-                    }
-                  >
-                    <button
-                      type="button"
-                      disabled={!canWatch}
-                      onClick={() => onWatch(match)}
-                      className={BUTTON}
-                    >
-                      Watch<span className="sr-only"> {names}</span>
-                    </button>
-                  </Row>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted">No public matches are being played right now.</p>
-          )}
-        </section>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted">
+          {rooms === undefined && 'Looking for rooms.'}
+          {rooms === null && "Can't reach the game server. Trying again."}
+          {rooms && 'None right now. New ones appear here by themselves.'}
+        </p>
       )}
-    </>
+    </section>
   );
 }

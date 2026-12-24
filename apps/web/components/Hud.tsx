@@ -34,7 +34,7 @@ function PlayerChip({ color }: { color: Color }) {
   return (
     <li
       aria-current={active || undefined}
-      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl p-2 sm:gap-3 sm:pr-3"
+      className="surface relative flex min-w-0 items-center gap-2.5 rounded-xl p-2 md:max-w-60 md:flex-1 md:gap-3 md:pr-3 wide:max-w-none"
     >
       {/* Lights up on this player's turn. Fading a layer is smoother than changing its shadow. */}
       <span
@@ -52,7 +52,7 @@ function PlayerChip({ color }: { color: Color }) {
           width={48}
           height={48}
           draggable={false}
-          className="size-10 animate-pop rounded-lg object-cover sm:size-12 short:size-10"
+          className="size-10 animate-pop rounded-lg object-cover md:size-12 short:size-10"
           style={{ boxShadow: `0 0 0 2px ${hex}` }}
         />
         <Badge color={color} className="absolute -right-1.5 -bottom-1.5 size-5 rounded-md" />
@@ -81,8 +81,38 @@ function PlayerChip({ color }: { color: Color }) {
   );
 }
 
+function Trophy() {
+  return (
+    <svg aria-hidden viewBox="0 0 48 48" className="size-full">
+      <defs>
+        <linearGradient id="trophy" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff3cf" />
+          <stop offset="0.5" stopColor="#f0cb7c" />
+          <stop offset="1" stopColor="#c08a35" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M13 11H6.5c0 8 3.5 12 9.5 12.5M35 11h6.500c0 8-3.5 12-9.5 12.5"
+        fill="none"
+        stroke="url(#trophy)"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12 6h24v11c0 8-5 13-12 13S12 25 12 17zM21.500 29h5v6h-5zM15 35h18a2 2 0 0 1 2 2v5H13v-5a2 2 0 0 1 2-2z"
+        fill="url(#trophy)"
+      />
+    </svg>
+  );
+}
+
 function Results() {
-  const { ranking } = useGame((s) => s.game)!;
+  const { ranking, captures } = useGame((s) => s.game)!;
+  const genders = useGame((s) => s.genders);
+  const deal = useGame((s) => s.deal);
+  const photo = (color: Color) =>
+    `/board/${starFor(color, genders[color], captures[color], deal).file}`;
+  const winner = ranking[0]!;
   const names = useGame((s) => s.names);
   const local = useGame.getState();
   const online = useOnline.getState();
@@ -97,63 +127,91 @@ function Results() {
   return (
     <section
       aria-labelledby="results-title"
-      className="fixed inset-0 z-30 grid animate-fade place-items-center bg-[#081a19]/55 p-5 [animation-delay:700ms]"
+      className="fixed inset-0 z-30 grid animate-fade place-items-center overflow-y-auto bg-[#081a19]/70 p-5 [animation-delay:700ms]"
     >
-      <div className="surface w-full max-w-sm animate-pop rounded-3xl p-6 [animation-delay:900ms]">
-        <h2 id="results-title" className="text-3xl font-black">
-          {names[ranking[0]!]} wins
-        </h2>
-        <ol className="mt-4 space-y-2">
-          {ranking.map((color, i) => (
-            <li
-              key={color}
-              className={`flex animate-rise items-center gap-3 rounded-xl px-3 py-2 ${i === 0 ? 'bg-brass/15 text-lg font-bold' : 'bg-white/5'}`}
-              style={{ animationDelay: `${1050 + i * 110}ms` }}
-            >
-              <span className={`w-4 ${i === 0 ? 'text-brass' : 'text-muted'}`}>{i + 1}</span>
-              <Badge color={color} />
-              {names[color]}
-            </li>
-          ))}
-        </ol>
-        {isOnline && !isPublic && !isHost && (
-          <p className="mt-5 text-muted">Waiting for the host to play again.</p>
-        )}
-        <div className="mt-6 flex gap-3">
-          {isOnline && isPublic && !watching && (
-            <button
-              type="button"
-              autoFocus
-              disabled={busy}
-              onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender)}
-              className={primary}
-            >
-              New match
-            </button>
+      <div className="surface w-full max-w-sm animate-pop rounded-3xl p-6 [animation-delay:900ms] short:flex short:max-w-2xl short:items-center short:gap-6 short:p-4">
+        <div className="text-center short:w-52 short:shrink-0">
+          <div className="relative mx-auto size-36 short:size-28">
+            <span
+              aria-hidden
+              className="absolute -inset-8 rounded-full bg-[radial-gradient(closest-side,rgb(224_180_95/0.5),transparent)]"
+            />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo(winner)}
+              alt=""
+              width={144}
+              height={144}
+              draggable={false}
+              className="relative size-full rounded-full object-cover shadow-[0_0_0_4px_#e0b45f,0_0_0_7px_#0b2523,0_14px_30px_-8px_rgb(0_0_0/0.8)]"
+            />
+            <span className="absolute -right-3 -bottom-2 size-15 animate-deal drop-shadow-lg [animation-delay:1150ms] short:size-12">
+              <Trophy />
+            </span>
+          </div>
+          <h2
+            id="results-title"
+            className="mt-5 text-3xl font-black [overflow-wrap:anywhere] short:mt-3 short:text-2xl"
+          >
+            {names[winner]} wins
+          </h2>
+        </div>
+        <div className="min-w-0 flex-1">
+          <ol className="mt-5 space-y-2 short:mt-0">
+            {ranking.map((color, i) => (
+              <li
+                key={color}
+                className={`flex animate-rise items-center gap-3 rounded-xl px-3 py-2 short:py-1.5 ${i === 0 ? 'bg-brass/15 font-bold' : 'bg-white/5'}`}
+                style={{ animationDelay: `${1050 + i * 110}ms` }}
+              >
+                <span className={`w-4 ${i === 0 ? 'text-brass' : 'text-muted'}`}>{i + 1}</span>
+                <Badge color={color} />
+                <span className="min-w-0 flex-1 truncate">{names[color]}</span>
+                <span className="shrink-0 text-sm font-normal text-muted tabular-nums">
+                  {captures[color]} {captures[color] === 1 ? 'capture' : 'captures'}
+                </span>
+              </li>
+            ))}
+          </ol>
+          {isOnline && !isPublic && !isHost && (
+            <p className="mt-5 text-muted">Waiting for the host to play again.</p>
           )}
-          {isOnline && (isPublic || !isHost) ? (
-            <button type="button" onClick={online.leave} className={secondary}>
-              {watching ? 'Stop watching' : 'Leave room'}
-            </button>
-          ) : (
-            <>
+          <div className="mt-6 flex gap-3 short:mt-4">
+            {isOnline && isPublic && !watching && (
               <button
                 type="button"
                 autoFocus
-                onClick={isOnline ? online.start : local.rematch}
+                disabled={busy}
+                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender)}
                 className={primary}
               >
-                Play again
+                New match
               </button>
-              <button
-                type="button"
-                onClick={isOnline ? online.toLobby : local.leave}
-                className={secondary}
-              >
-                Change players
+            )}
+            {isOnline && (isPublic || !isHost) ? (
+              <button type="button" onClick={online.leave} className={secondary}>
+                {watching ? 'Stop watching' : 'Leave room'}
               </button>
-            </>
-          )}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={isOnline ? online.start : local.rematch}
+                  className={primary}
+                >
+                  Play again
+                </button>
+                <button
+                  type="button"
+                  onClick={isOnline ? online.toLobby : local.leave}
+                  className={secondary}
+                >
+                  Change players
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </section>
@@ -234,6 +292,9 @@ function Viewers() {
   );
 }
 
+const TURN =
+  'flex min-w-0 items-center gap-3 wide:surface wide:min-h-16 wide:w-full wide:rounded-xl wide:px-3 wide:py-2.5 wide:short:flex-col wide:short:text-center';
+
 function Controls() {
   const game = useGame((s) => s.game)!;
   const canAct = useGame(selectCanAct);
@@ -277,9 +338,12 @@ function Controls() {
   return (
     <section
       aria-label="Turn"
-      className="relative col-span-2 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:items-start wide:short:col-start-3 wide:short:items-end wide:short:pb-3"
+      className="relative col-span-2 row-start-4 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:items-start wide:short:col-start-3 wide:short:items-end wide:short:pb-3"
     >
-      <div className="flex min-w-0 items-center gap-3 wide:surface wide:min-h-16 wide:w-full wide:rounded-xl wide:px-3 wide:py-2.5 wide:short:flex-col wide:short:text-center">
+      <div
+        // The results take over once the game ends.
+        className={game.phase === 'over' ? 'sr-only' : TURN}
+      >
         {showTime && <Countdown seconds={seconds} hex={PLAYER_STYLE[game.current].hex} />}
         <p role="status" className="min-w-0 leading-snug">
           <span key={`${message}${prompt}${hint}`} className="block animate-rise">
@@ -290,7 +354,7 @@ function Controls() {
       </div>
       {/* Playing is by tapping the board. These serve keyboards and screen readers, and show on focus. */}
       {!watching && (
-        <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-full focus-within:z-10 focus-within:flex focus-within:gap-2">
+        <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:bottom-full focus-within:z-10 wide:focus-within:top-full wide:focus-within:bottom-auto wide:short:focus-within:top-auto wide:short:focus-within:bottom-full focus-within:flex focus-within:gap-2">
           {moves.length > 0 ? (
             moves.map((m) => (
               <button
@@ -325,7 +389,7 @@ export function Hud({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="min-w-0 p-3 pr-0 wide:pr-3">
-        <ul className="grid grid-cols-2 gap-2 sm:flex wide:grid wide:grid-cols-1">
+        <ul className="grid grid-cols-2 gap-2 md:flex wide:grid wide:grid-cols-1">
           {game.players.map((color) => (
             <PlayerChip key={color} color={color} />
           ))}
@@ -336,9 +400,9 @@ export function Hud({ children }: { children: ReactNode }) {
         <Viewers />
       </div>
       <Controls />
-      <div className="relative col-span-2 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
-        {/* Fade the sides, so the board's shadow does not end at a hard edge. */}
-        <div className="h-full wide:mask-x-from-97%">{children}</div>
+      <div className="relative col-span-2 row-start-3 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
+        {/* Fade the edges, so the board's shadow and falling pieces do not end at a hard line. */}
+        <div className="h-full mask-y-from-96% wide:mask-x-from-97% wide:mask-y-from-100%">{children}</div>
         <OnlineBanner />
         {game.phase === 'over' && <Results />}
       </div>

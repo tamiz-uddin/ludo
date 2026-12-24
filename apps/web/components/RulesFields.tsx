@@ -1,3 +1,4 @@
+import { DEFAULT_RULES } from '@ludo/engine';
 import type { Rules } from '@ludo/engine';
 
 const OPTIONS: { key: keyof Rules; label: string }[] = [
@@ -6,6 +7,11 @@ const OPTIONS: { key: keyof Rules; label: string }[] = [
   { key: 'threeSixesForfeit', label: 'Three sixes in a row lose the turn' },
   { key: 'playForPlaces', label: 'Keep playing for second and third' },
 ];
+
+export function rulesSummary(rules: Rules): string {
+  const changed = OPTIONS.filter(({ key }) => rules[key] !== DEFAULT_RULES[key]).length;
+  return changed === 0 ? 'Standard' : `${changed} changed`;
+}
 
 export function RulesFields({
   rules,
@@ -16,7 +22,7 @@ export function RulesFields({
 }) {
   return (
     <fieldset>
-      <legend className="mb-2 font-semibold">Rules</legend>
+      <legend className="sr-only">Rules</legend>
       {OPTIONS.map(({ key, label }) => (
         <label key={key} className="flex cursor-pointer items-center justify-between gap-3 py-1.5">
           {label}

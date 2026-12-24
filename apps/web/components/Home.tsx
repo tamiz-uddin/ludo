@@ -19,12 +19,12 @@ export function Home({ invite }: { invite: string }) {
   const watchable = useOnline((s) => s.watchable);
   const watch = useOnline((s) => s.watch);
   return (
-    <main className="mx-auto min-h-dvh max-w-md px-4 py-10 sm:py-14">
+    <main className="mx-auto min-h-dvh max-w-md px-4 py-7 sm:py-10">
       <Wordmark />
       <div
         role="group"
         aria-label="Where to play"
-        className="field relative mt-10 mb-4 flex animate-rise rounded-xl p-1 [animation-delay:200ms]"
+        className="field relative mt-7 mb-4 flex animate-rise rounded-xl p-1 [animation-delay:200ms]"
       >
         <span
           aria-hidden

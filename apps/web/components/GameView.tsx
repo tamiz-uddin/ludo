@@ -35,7 +35,7 @@ export function GameView() {
     );
   }
   return (
-    <main className="grid h-dvh touch-manipulation grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none wide:[--side:clamp(11rem,19vw,16rem)] wide:grid-cols-[var(--side)_minmax(min(100dvh,100vw-var(--side)-6.5rem),1fr)_minmax(6rem,11rem)] wide:grid-rows-[auto_minmax(0,1fr)]">
+    <main className="grid h-dvh touch-manipulation grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_minmax(0,100vw)_auto_minmax(0,1fr)] overflow-hidden overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none wide:[--side:clamp(11rem,19vw,16rem)] wide:grid-cols-[var(--side)_minmax(min(100dvh,100vw-var(--side)-6.5rem),1fr)_minmax(6rem,11rem)] wide:grid-rows-[auto_minmax(0,1fr)]">
       <Hud>
         <Scene />
       </Hud>

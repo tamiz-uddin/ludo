@@ -7,9 +7,10 @@ import type { Gender } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useOnline } from '../lib/online.ts';
+import { Expander } from './Expander.tsx';
 import { GenderField } from './GenderField.tsx';
 import { PublicRooms } from './PublicRooms.tsx';
-import { RulesFields } from './RulesFields.tsx';
+import { RulesFields, rulesSummary } from './RulesFields.tsx';
 
 const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
 
@@ -35,7 +36,7 @@ export function OnlineForm({ invite }: { invite: string }) {
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <label className="block">
         <span className="mb-2 block font-semibold">Your name</span>
         <input
@@ -55,13 +56,12 @@ export function OnlineForm({ invite }: { invite: string }) {
       <div>
         <GenderField label="You are a" name="gender" value={gender} onChange={setGender} />
         <p className="mt-1.5 text-sm text-muted">
-          Men get actresses in their yard, and women get actors. Each capture brings a new star from
-          the next country.
+          Men get actresses in their yard, and women get actors. Each capture brings a new star.
         </p>
       </div>
 
       {!invite && (
-        <div>
+        <div className="space-y-3">
           <button
             type="button"
             disabled={!named || busy}
@@ -70,20 +70,33 @@ export function OnlineForm({ invite }: { invite: string }) {
           >
             Quick match
           </button>
-          <p className="mt-3 text-sm text-muted">Play whoever else is online now.</p>
+          <button
+            type="button"
+            disabled={!named || busy}
+            onClick={() => void create(name, gender, rules, listed)}
+            className="key-quiet w-full py-3 text-lg"
+          >
+            Create a room
+          </button>
+          <p className="text-sm text-muted">
+            Quick match finds whoever is online now. A room is for playing with friends.
+          </p>
+          <Expander title="Room settings" summary={`${rulesSummary(rules)}, ${listed ? 'open' : 'private'}`}>
+            <RulesFields rules={rules} onChange={setRules} />
+            <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-3">
+              Show in open rooms, so anyone can join or watch
+              <input
+                type="checkbox"
+                className="switch"
+                checked={listed}
+                onChange={(e) => setListed(e.target.checked)}
+              />
+            </label>
+          </Expander>
         </div>
       )}
 
-      {!invite && (
-        <PublicRooms
-          canJoin={named && !busy}
-          canWatch={!busy}
-          onJoin={(room) => void join(room.code, name, gender)}
-          onWatch={(match) => void watch(match.code)}
-        />
-      )}
-
-      <form onSubmit={submitJoin} className={invite ? '' : 'border-t border-line pt-6'}>
+      <form onSubmit={submitJoin} className={invite ? '' : 'border-t border-line pt-5'}>
         <label htmlFor="room-code" className="mb-2 block font-semibold">
           Room code
         </label>
@@ -102,7 +115,7 @@ export function OnlineForm({ invite }: { invite: string }) {
           <button
             type="submit"
             disabled={!named || !code.trim() || busy}
-            className="key-quiet shrink-0 px-5"
+            className={`${invite ? 'key' : 'key-quiet'} shrink-0 px-5`}
           >
             Join room
           </button>
@@ -110,26 +123,12 @@ export function OnlineForm({ invite }: { invite: string }) {
       </form>
 
       {!invite && (
-        <div className="space-y-5 border-t border-line pt-6">
-          <RulesFields rules={rules} onChange={setRules} />
-          <label className="flex cursor-pointer items-center justify-between gap-3">
-            Show in open rooms, so anyone can join or watch
-            <input
-              type="checkbox"
-              className="switch"
-              checked={listed}
-              onChange={(e) => setListed(e.target.checked)}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={!named || busy}
-            onClick={() => void create(name, gender, rules, listed)}
-            className="key-quiet w-full py-3 text-lg"
-          >
-            Create a room
-          </button>
-        </div>
+        <PublicRooms
+          canJoin={named && !busy}
+          canWatch={!busy}
+          onJoin={(room) => void join(room.code, name, gender)}
+          onWatch={(match) => void watch(match.code)}
+        />
       )}
     </div>
   );

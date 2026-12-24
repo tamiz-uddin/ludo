@@ -94,6 +94,7 @@ test.describe('with reduced motion', () => {
     for (const color of ['Green', 'Yellow', 'Blue']) {
       await page.getByLabel(`${color} player`).selectOption('person');
     }
+    await page.getByText('Rules', { exact: true }).first().click();
     await page.getByLabel('Two matching tokens block the path').check();
     await page.getByRole('button', { name: 'Start game' }).click();
     await expect(page.locator('header li')).toHaveCount(4);
@@ -143,8 +144,8 @@ test('tapping the dice rolls it', async ({ page }) => {
   await expect(async () => {
     // Measure each time, because the canvas starts small and grows to fit once it has loaded.
     const { width, height } = (await board.boundingBox())!;
-    // Red's die rests in the middle of the top left yard. The board spans the width.
-    await board.click({ position: { x: width / 2 - width * 0.27, y: height / 2 - width * 0.24 } });
+    // The die rests in the middle of the player's own yard, at the bottom left. The board spans the width.
+    await board.click({ position: { x: width / 2 - width * 0.24, y: height / 2 + width * 0.21 } });
     // The bot plays straight after, so either name may show by now. It cannot roll before Red does.
     await expect(page.getByRole('status')).toContainText('rolled', { timeout: 8000 });
   }).toPass({ timeout: 60_000 });

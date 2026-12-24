@@ -10,8 +10,9 @@ import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import type { Genders, Names, Seat, Seats } from '../lib/players.ts';
 import { DEFAULT_GENDERS, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
+import { Expander } from './Expander.tsx';
 import { GenderField } from './GenderField.tsx';
-import { RulesFields } from './RulesFields.tsx';
+import { RulesFields, rulesSummary } from './RulesFields.tsx';
 
 export function SetupForm() {
   const start = useGame((s) => s.start);
@@ -56,7 +57,7 @@ export function SetupForm() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-7">
+    <form onSubmit={submit} className="space-y-5">
       <fieldset className="min-w-0">
         <legend className="mb-3 font-semibold">Players</legend>
         <div className="space-y-2">
@@ -116,14 +117,16 @@ export function SetupForm() {
           })}
         </div>
         <p className="mt-3 text-sm text-muted">
-          Men get actresses in their yard, and women get actors. Each capture brings a new star from
-          the next country.
+          Men get actresses in their yard, and women get actors. Each capture brings a new star.
         </p>
       </fieldset>
 
-      <RulesFields rules={rules} onChange={setRules} />
+      <Expander title="Rules" summary={rulesSummary(rules)}>
+        <RulesFields rules={rules} onChange={setRules} />
+      </Expander>
 
-      <div>
+      {/* Stays in reach on screens too short for the whole form. */}
+      <div className="sticky bottom-3 z-10">
         <button
           type="submit"
           disabled={!ready}
