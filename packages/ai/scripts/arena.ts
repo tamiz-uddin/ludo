@@ -1,6 +1,7 @@
 /**
  * Measure one bot level against another.
  *   pnpm --filter @ludo/ai arena hard medium [pairs] [players] [firstSeed] [depth]
+ * With "teams" for players, each bot plays both partners of one pair.
  * The hard bot uses a fixed depth here, so results do not depend on machine speed.
  */
 import { LEVELS, chooseMove } from '../src/index.ts';
@@ -9,8 +10,8 @@ import { seededRandom, winRate } from './play.ts';
 
 const [a = 'hard', b = 'medium', pairs = '200', players = '2', from = '1', depth = '2'] =
   process.argv.slice(2);
-if (![a, b].every((level) => LEVELS.includes(level as Level)) || !['2', '4'].includes(players)) {
-  throw new Error('Usage: arena <level> <level> [pairs] [2|4 players] [firstSeed] [depth]');
+if (![a, b].every((level) => LEVELS.includes(level as Level)) || !['2', '4', 'teams'].includes(players)) {
+  throw new Error('Usage: arena <level> <level> [pairs] [2|4|teams] [firstSeed] [depth]');
 }
 
 const random = seededRandom(Number(from));
@@ -20,10 +21,12 @@ const bot = (level: string) => (state: Parameters<typeof chooseMove>[0]) =>
 
 const started = performance.now();
 const count = Number(pairs);
-const rate = winRate(bot(a), bot(b), { from: Number(from), count }, players === '2' ? 2 : 4);
+const rate = winRate(bot(a), bot(b), { from: Number(from), count }, players === '2' ? 2 : 4, {
+  teams: players === 'teams',
+});
 const margin = 1.96 * Math.sqrt((rate * (1 - rate)) / (count * 2));
 const seconds = (performance.now() - started) / 1000;
 console.log(
   `${a} beat ${b} in ${(rate * 100).toFixed(1)}% of ${count * 2} games ` +
-    `(±${(margin * 100).toFixed(1)}), ${players} players, ${seconds.toFixed(1)} s`,
+    `(±${(margin * 100).toFixed(1)}), ${players === 'teams' ? 'teams' : `${players} players`}, ${seconds.toFixed(1)} s`,
 );

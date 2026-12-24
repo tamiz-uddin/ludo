@@ -11,6 +11,7 @@ import { Expander } from './Expander.tsx';
 import { GenderField } from './GenderField.tsx';
 import { PublicRooms } from './PublicRooms.tsx';
 import { RulesFields, rulesSummary } from './RulesFields.tsx';
+import { TeamsField } from './TeamsField.tsx';
 
 const FIELD = 'field w-full px-3 py-2.5 placeholder:text-muted';
 
@@ -62,10 +63,14 @@ export function OnlineForm({ invite }: { invite: string }) {
 
       {!invite && (
         <div className="space-y-3">
+          <TeamsField
+            teams={rules.teams}
+            onChange={(teams) => setRules({ ...rules, teams })}
+          />
           <button
             type="button"
             disabled={!named || busy}
-            onClick={() => void quick(name, gender)}
+            onClick={() => void quick(name, gender, rules.teams)}
             className="key w-full py-3.5 text-lg"
           >
             Quick match

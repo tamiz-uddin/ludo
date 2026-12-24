@@ -8,6 +8,7 @@ import {
   ringIndex,
 } from './board.ts';
 import type { Color } from './board.ts';
+import { moverOf, sideOf } from './teams.ts';
 import { DEFAULT_RULES, RuleError } from './types.ts';
 import type { GameEvent, GameState, Move, Result, Rules, TokenRef } from './types.ts';
 
@@ -15,6 +16,9 @@ export function createGame(colors: readonly Color[], rules: Partial<Rules> = {})
   const players = COLORS.filter((c) => colors.includes(c));
   if (players.length !== colors.length || players.length < 2) {
     throw new RuleError('INVALID_PLAYERS', 'A game needs 2 to 4 different colours');
+  }
+  if (rules.teams && players.length !== COLORS.length) {
+    throw new RuleError('INVALID_PLAYERS', 'A team game needs all 4 colours');
   }
   const yard = (c: Color) =>
     players.includes(c) ? Array<number>(TOKENS_PER_PLAYER).fill(YARD) : [];
@@ -35,8 +39,9 @@ export function createGame(colors: readonly Color[], rules: Partial<Rules> = {})
 /** Opponent tokens standing on a ring square. */
 function opponentsAt(state: GameState, color: Color, square: number): TokenRef[] {
   const found: TokenRef[] = [];
+  const side = sideOf(state, color);
   for (const other of state.players) {
-    if (other === color) continue;
+    if (side.includes(other)) continue;
     state.tokens[other].forEach((progress, token) => {
       if (ringIndex(other, progress) === square) found.push({ color: other, token });
     });
@@ -44,9 +49,12 @@ function opponentsAt(state: GameState, color: Color, square: number): TokenRef[]
   return found;
 }
 
-/** Only one colour can occupy an unsafe square, so two opponents there are a block. */
+/**
+ * Whether a pair of opponents stands in the way. Only one side can occupy an unsafe square, so any
+ * two opponents there are a pair. Nobody can land on one, and with `blocks` nobody can pass one.
+ */
 function isBlocked(state: GameState, color: Color, from: number, to: number): boolean {
-  for (let p = from + 1; p <= Math.min(to, LAST_RING_PROGRESS); p++) {
+  for (let p = state.rules.blocks ? from + 1 : to; p <= Math.min(to, LAST_RING_PROGRESS); p++) {
     const square = ringIndex(color, p)!;
     if (!SAFE_SQUARES.has(square) && opponentsAt(state, color, square).length >= 2) return true;
   }
@@ -55,15 +63,16 @@ function isBlocked(state: GameState, color: Color, from: number, to: number): bo
 
 /** Moves available for the pending roll. Empty outside the 'move' phase. */
 export function legalMoves(state: GameState): Move[] {
-  const { die, current: color } = state;
+  const { die } = state;
   if (state.phase !== 'move' || die === null) return [];
+  const color = moverOf(state);
 
   const moves: Move[] = [];
   state.tokens[color].forEach((from, token) => {
     if (from === YARD && die !== 6) return;
     const to = from === YARD ? 0 : from + die;
     if (to > HOME) return;
-    if (state.rules.blocks && isBlocked(state, color, from, to)) return;
+    if (isBlocked(state, color, from, to)) return;
 
     const square = ringIndex(color, to);
     const captures =
@@ -74,10 +83,10 @@ export function legalMoves(state: GameState): Move[] {
 }
 
 function passTurn(state: GameState): Result {
-  const { players, ranking } = state;
+  const { players, ranking, rules } = state;
   let i = players.indexOf(state.current);
   do i = (i + 1) % players.length;
-  while (ranking.includes(players[i]!));
+  while (!rules.teams && ranking.includes(players[i]!));
   const current = players[i]!;
   return {
     state: { ...state, current, phase: 'roll', die: null, consecutiveSixes: 0 },
@@ -90,6 +99,19 @@ function rollAgain(state: GameState): Result {
     state: { ...state, phase: 'roll', die: null },
     events: [{ type: 'turn', color: state.current, bonus: true }],
   };
+}
+
+/** The order to end on if the game is over now that `color` has finished, or null to play on. */
+function finalRanking({ rules, players, ranking }: GameState, color: Color): Color[] | null {
+  const remaining = players.filter((c) => !ranking.includes(c));
+  if (rules.teams) {
+    const winners = sideOf({ rules }, color);
+    if (!winners.every((c) => ranking.includes(c))) return null;
+    const order = [...ranking, ...remaining];
+    return [...order.filter((c) => winners.includes(c)), ...order.filter((c) => !winners.includes(c))];
+  }
+  if (!rules.playForPlaces) return [...ranking];
+  return remaining.length > 1 ? null : [...ranking, ...remaining];
 }
 
 /** Prepend events to a result. */
@@ -131,7 +153,8 @@ export function applyMove(state: GameState, token: number): Result {
   const move = legalMoves(state).find((m) => m.token === token);
   if (!move) throw new RuleError('ILLEGAL_MOVE', 'That token cannot move');
 
-  const { rules, players, current: color } = state;
+  const { rules, current } = state;
+  const { color } = move;
   const tokens: Record<Color, readonly number[]> = { ...state.tokens };
   tokens[color] = tokens[color].with(token, move.to);
   for (const hit of move.captures) tokens[hit.color] = tokens[hit.color].with(hit.token, YARD);
@@ -139,20 +162,21 @@ export function applyMove(state: GameState, token: number): Result {
   const events: GameEvent[] = [{ type: 'moved', move }];
   const captures =
     move.captures.length > 0
-      ? { ...state.captures, [color]: state.captures[color] + 1 }
+      ? { ...state.captures, [current]: state.captures[current] + 1 }
       : state.captures;
-  const moved: GameState = { ...state, tokens, captures };
+  let moved: GameState = { ...state, tokens, captures };
 
   if (tokens[color].every((p) => p === HOME)) {
-    let ranking = [...state.ranking, color];
+    const ranking = [...state.ranking, color];
     events.push({ type: 'finished', color, place: ranking.length });
-    const remaining = players.filter((c) => !ranking.includes(c));
-    if (rules.playForPlaces && remaining.length > 1) {
-      return after(events, passTurn({ ...moved, ranking }));
+    moved = { ...moved, ranking };
+    const final = finalRanking(moved, color);
+    if (final) {
+      events.push({ type: 'gameOver', ranking: final });
+      return { state: { ...moved, ranking: final, phase: 'over', die: null }, events };
     }
-    if (rules.playForPlaces) ranking = [...ranking, ...remaining];
-    events.push({ type: 'gameOver', ranking });
-    return { state: { ...moved, ranking, phase: 'over', die: null }, events };
+    // In a team game the turn goes on as usual, now with the partner's tokens.
+    if (!rules.teams) return after(events, passTurn(moved));
   }
 
   const bonus =

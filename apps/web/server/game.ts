@@ -69,7 +69,11 @@ export function attachGameServer(http: HttpServer, config: Config) {
     },
   });
 
+  /** The socket currently holding each seat, by token. */
+  const active = new Map<string, GameSocket>();
+
   const registry = new Registry(config, {
+    onSeat: (token, color) => active.get(token)?.emit('session:seat', color),
     onState: (code, view) => io.to([code, viewersOf(code)]).emit('room:state', view),
     onUpdate: (code, update) => io.to([code, viewersOf(code)]).emit('game:update', update),
     onViewersDone: (code) => {
@@ -77,9 +81,6 @@ export function attachGameServer(http: HttpServer, config: Config) {
       io.socketsLeave(viewersOf(code));
     },
   });
-
-  /** The socket currently holding each seat, by token. */
-  const active = new Map<string, GameSocket>();
 
   io.on('connection', (socket: GameSocket) => {
     const ip = addressOf(socket.request, config.trustProxy);
@@ -167,10 +168,10 @@ export function attachGameServer(http: HttpServer, config: Config) {
       exit();
       return enter(registry.join(code, { name, gender }));
     });
-    handle('room:quick', ({ name, gender }) => {
+    handle('room:quick', ({ name, gender, teams }) => {
       limitEntry();
       exit();
-      return enter(registry.quick({ name, gender }));
+      return enter(registry.quick({ name, gender }, teams));
     });
     handle('room:list', () => registry.publicRooms());
     handle('room:watch', ({ code }) => {
@@ -197,6 +198,11 @@ export function attachGameServer(http: HttpServer, config: Config) {
     handle('room:bot', ({ color, level }) => {
       const { room, color: me } = current();
       room.setBot(me, color, level);
+      return null;
+    });
+    handle('room:seat', ({ color: to }) => {
+      const { room, color } = current();
+      room.takeSeat(color, to);
       return null;
     });
     handle('room:listed', ({ listed }) => {

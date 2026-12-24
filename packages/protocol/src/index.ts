@@ -45,6 +45,7 @@ const code = z
   .transform((s) => s.trim().toUpperCase())
   .pipe(z.string().length(CODE_LENGTH).regex(new RegExp(`^[${CODE_ALPHABET}]+$`)));
 const rules = z.strictObject({
+  teams: z.boolean(),
   blocks: z.boolean(),
   threeSixesForfeit: z.boolean(),
   bonusOnCapture: z.boolean(),
@@ -60,7 +61,7 @@ export const requests = {
   'room:create': z.strictObject({ name, gender, rules, listed: z.boolean().default(false) }),
   'room:join': z.strictObject({ code, name, gender }),
   /** Join strangers in a public room, opening one if none is waiting. */
-  'room:quick': z.strictObject({ name, gender }),
+  'room:quick': z.strictObject({ name, gender, teams: z.boolean().default(false) }),
   /** Public rooms with a seat free, and public matches to watch. */
   'room:list': z.strictObject({}),
   /** Watch a match without playing. Private ones need their code, as joining does. */
@@ -70,6 +71,11 @@ export const requests = {
   'room:leave': z.strictObject({}),
   /** Host only: fill an empty seat with a bot, or empty a bot's seat with null. */
   'room:bot': z.strictObject({ color, level: z.enum(LEVELS).nullable() }),
+  /**
+   * Move to another seat in the lobby, swapping with whoever is there. Anyone can take a free or
+   * bot's seat, but only the host can swap with a person.
+   */
+  'room:seat': z.strictObject({ color }),
   /** Host only: show the room to strangers, or hide it again. */
   'room:listed': z.strictObject({ listed: z.boolean() }),
   /** Host only: start the first game, or another once a game is over. */
@@ -144,6 +150,8 @@ export interface OpenRoom {
   hostName: string;
   /** A quick match, which starts by itself. */
   quick: boolean;
+  /** Two against two. */
+  teams: boolean;
   /** Seats already taken, by people or bots. */
   taken: Color[];
 }
@@ -152,6 +160,7 @@ export interface OpenRoom {
 export interface LiveMatch {
   code: string;
   players: { color: Color; name: string }[];
+  teams: boolean;
   viewers: number;
 }
 
@@ -198,6 +207,8 @@ export type ClientEvents = {
 export interface ServerEvents {
   'room:state': (room: RoomView) => void;
   'game:update': (update: GameUpdate) => void;
+  /** This player now has another seat. Sent before the room's new state. */
+  'session:seat': (color: Color) => void;
   /** The same seat was opened somewhere else, so this connection is closing. */
   'session:replaced': () => void;
   /** To viewers: there is nothing more to watch in this room. */

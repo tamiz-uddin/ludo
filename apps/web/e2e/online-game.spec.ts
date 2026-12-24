@@ -138,6 +138,38 @@ test('the host fills a seat with a bot, and a guest who leaves is replaced', asy
   await Promise.all([host.close(), guest.close()]);
 });
 
+test('friends choose their partners, and bots fill a team game', async ({ browser }) => {
+  const host = await openPlayer(browser);
+  const guest = await openPlayer(browser);
+  await host.page.goto('/');
+  await host.page.getByRole('button', { name: 'Online' }).click();
+  await host.page.getByText('2 vs 2 teams').click();
+  await host.page.getByLabel('Your name').fill('Host');
+  await host.page.getByRole('button', { name: 'Create a room' }).click();
+  const code = (await host.page.locator('h1 + p').textContent())!;
+  await joinByLink(guest.page, code, 'Guest');
+
+  const team = (page: Page, n: number) => page.getByRole('list', { name: `Team ${n}` });
+  await expect(team(host.page, 1)).toContainText('Guest');
+  await guest.page.getByRole('button', { name: 'Sit here, Blue' }).click();
+  await expect(team(host.page, 2)).toContainText('Guest');
+  await expect(team(guest.page, 2)).toContainText('You');
+  // The host can swap with a person, and stays the host.
+  await host.page.getByRole('button', { name: 'Swap, Blue' }).click();
+  await expect(team(guest.page, 1)).toContainText('You');
+  await expect(team(host.page, 2)).toContainText('You, Host');
+  await host.page.getByRole('button', { name: 'Sit here, Yellow' }).click();
+  await expect(team(guest.page, 1)).toContainText('Host');
+
+  await host.page.getByRole('button', { name: 'Start game' }).click();
+  await expect(guest.page.locator('header li')).toHaveCount(4);
+  await expect(guest.page.locator('header li').filter({ hasText: 'Partner' })).toContainText('Host');
+  // Red goes first, so the guest's new seat really is theirs.
+  await expect(guest.page.getByRole('button', { name: 'Roll' })).toHaveAttribute('aria-disabled', 'false');
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await Promise.all([host.close(), guest.close()]);
+});
+
 test('a quick match puts two strangers in a game', async ({ browser }) => {
   const players = [await openPlayer(browser), await openPlayer(browser)];
   for (const [i, { page }] of players.entries()) {

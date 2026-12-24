@@ -22,13 +22,16 @@ export interface Person {
 export interface Entry {
   readonly token: string;
   readonly room: Room;
-  readonly color: Color;
+  /** Changes if they move to another seat in the lobby. */
+  color: Color;
 }
 
 export interface RegistryHooks {
   onState: (code: string, view: RoomView) => void;
   onUpdate: (code: string, update: GameUpdate) => void;
   onViewersDone: (code: string) => void;
+  /** The person with this token now has another seat. */
+  onSeat: (token: string, color: Color) => void;
 }
 
 /**
@@ -53,9 +56,10 @@ export class Registry {
   }
 
   /** Seat someone with strangers who are waiting, or start waiting. */
-  quick(person: Person): Entry {
-    const waiting = [...this.rooms.values()].find((room) => room.isGathering);
-    return waiting ? this.seat(waiting, person) : this.create(person, DEFAULT_RULES, { isPublic: true });
+  quick(person: Person, teams = false): Entry {
+    const waiting = [...this.rooms.values()].find((room) => room.isGathering(teams));
+    if (waiting) return this.seat(waiting, person);
+    return this.create(person, { ...DEFAULT_RULES, teams }, { isPublic: true });
   }
 
   create(person: Person, rules: Rules, options: { isPublic?: boolean; listed?: boolean } = {}): Entry {
@@ -65,6 +69,7 @@ export class Registry {
       rollDie: (game) => rollFrom(game, randomInt(2 ** 32) / 2 ** 32),
       onState: (view) => this.hooks.onState(code, view),
       onUpdate: (update) => this.hooks.onUpdate(code, update),
+      onSwapped: (a, b) => this.swap(room, a, b),
       onRemoved: (color) => this.forget(room, color),
       onViewersDone: () => this.hooks.onViewersDone(code),
       onClosed: () => {
@@ -127,6 +132,14 @@ export class Registry {
     const entry = { token: randomBytes(32).toString('base64url'), room, color };
     this.entries.set(entry.token, entry);
     return entry;
+  }
+
+  private swap(room: Room, a: Color, b: Color) {
+    for (const entry of this.entries.values()) {
+      if (entry.room !== room || (entry.color !== a && entry.color !== b)) continue;
+      entry.color = entry.color === a ? b : a;
+      this.hooks.onSeat(entry.token, entry.color);
+    }
   }
 
   private forget(room: Room, color?: Color) {

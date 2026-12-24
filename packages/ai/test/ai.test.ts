@@ -33,6 +33,14 @@ describe.each(['medium', 'hard', 'expert'] as const)('%s bot', (level) => {
     expect(choose(position({ red: [15, -1, -1, -1] }, 6))).not.toBe(0);
   });
 
+  it('captures with the tokens of its partner once its own are home', () => {
+    const game = createGame(['red', 'green', 'yellow', 'blue'], { teams: true });
+    const home = [HOME, HOME, HOME, HOME];
+    // Green 16 is ring 29, two ahead of yellow's third token.
+    const tokens = { ...game.tokens, red: home, yellow: [20, -1, 1, -1], green: [16, -1, -1, -1] };
+    expect(choose(applyRoll({ ...game, tokens, ranking: ['red'] }, 2).state)).toBe(2);
+  });
+
   it('wins when it can', () => {
     expect(choose(position({ red: [HOME, HOME, HOME, 53] }, 3))).toBe(3);
   });

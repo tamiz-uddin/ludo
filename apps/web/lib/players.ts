@@ -1,4 +1,5 @@
 import type { Level } from '@ludo/ai';
+import { partnerOf } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import type { Gender } from '@ludo/protocol';
 
@@ -9,6 +10,12 @@ export const PLAYER_STYLE: Record<Color, { label: string; hex: string; symbol: s
   yellow: { label: 'Yellow', hex: '#f2b21b', symbol: '■' },
   blue: { label: 'Blue', hex: '#2b6fd6', symbol: '◆' },
 };
+
+/** The two pairs in a team game. */
+export const TEAMS: readonly (readonly Color[])[] = [
+  ['red', partnerOf('red')],
+  ['green', partnerOf('green')],
+];
 
 export type Names = Record<Color, string>;
 export type Genders = Record<Color, Gender>;

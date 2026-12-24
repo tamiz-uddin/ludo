@@ -1,6 +1,7 @@
 import { HOME, YARD } from './board.ts';
 import type { Color } from './board.ts';
 import { legalMoves } from './game.ts';
+import { moverOf, sideOf } from './teams.ts';
 import type { GameState } from './types.ts';
 
 const EVEN = [1, 1, 1, 1, 1, 1].map((w) => w / 6);
@@ -19,8 +20,11 @@ const AFTER_A_SIX = 0.4;
  */
 const CAPTURE = { always: 7, behind: 6 };
 
+/** How far this colour's side has come, per player. */
 function distance(state: GameState, color: Color): number {
-  return state.tokens[color].reduce((sum, p) => sum + Math.max(p, 0), 0);
+  const side = sideOf(state, color);
+  const steps = side.flatMap((c) => state.tokens[c]).reduce((sum, p) => sum + Math.max(p, 0), 0);
+  return steps / side.length;
 }
 
 /**
@@ -33,7 +37,9 @@ function distance(state: GameState, color: Color): number {
 export function dieChances(state: GameState): readonly number[] {
   if (!state.rules.livelyDice || state.phase !== 'roll') return EVEN;
   const { current: color, consecutiveSixes } = state;
-  const others = state.players.filter((c) => c !== color && !state.ranking.includes(c));
+  const others = state.players.filter(
+    (c) => !sideOf(state, color).includes(c) && !state.ranking.includes(c),
+  );
   const lead = Math.max(...others.map((c) => distance(state, c))) - distance(state, color);
   const behind = Math.min(Math.max(lead / (2 * HOME), 0), 1);
 
@@ -41,7 +47,7 @@ export function dieChances(state: GameState): readonly number[] {
     const moves = legalMoves({ ...state, phase: 'move', die });
     let weight = 1;
     if (die === 6 && moves.length > 0) {
-      const waiting = state.tokens[color].filter((p) => p === YARD).length;
+      const waiting = state.tokens[moverOf(state)].filter((p) => p === YARD).length;
       weight += SIX.perYardToken * waiting;
       weight += SIX.perTurnWithout * Math.min(state.sinceSix[color], MOST_TURNS_WITHOUT);
     }

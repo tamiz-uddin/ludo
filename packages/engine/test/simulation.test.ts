@@ -8,7 +8,9 @@ import {
   applyRoll,
   createGame,
   legalMoves,
+  partnerOf,
   ringIndex,
+  sideOf,
 } from '../src/index.ts';
 import type { Color, GameState } from '../src/index.ts';
 import { seededRandom } from './helpers.ts';
@@ -27,21 +29,28 @@ function problem(state: GameState): string | null {
       }
       const square = ringIndex(color, progress);
       if (square === null || SAFE_SQUARES.has(square)) continue;
-      if ((owner.get(square) ?? color) !== color) return `two colours share square ${square}`;
+      if (!sideOf(state, color).includes(owner.get(square) ?? color)) {
+        return `opponents share square ${square}`;
+      }
       owner.set(square, color);
     }
   }
   if ((state.phase === 'move') !== (state.die !== null)) return 'die does not match phase';
   if (state.phase === 'move' && legalMoves(state).length === 0) return 'stuck without a move';
-  if (state.phase !== 'over' && state.ranking.includes(state.current)) {
+  if (!state.rules.teams && state.phase !== 'over' && state.ranking.includes(state.current)) {
     return 'a finished player has the turn';
   }
   return null;
 }
 
-function simulate(players: readonly Color[], blocks: boolean, seed: number): GameState {
+function simulate(
+  players: readonly Color[],
+  blocks: boolean,
+  seed: number,
+  teams = false,
+): GameState {
   const random = seededRandom(seed);
-  let state = createGame(players, { blocks });
+  let state = createGame(players, { blocks, teams });
   for (let step = 0; step < MAX_STEPS; step++) {
     if (state.phase === 'over') return state;
     if (state.phase === 'roll') {
@@ -71,6 +80,15 @@ describe('random full games', () => {
       });
     }
   }
+
+  it('end with a winning pair in team games', { timeout: 60_000 }, () => {
+    for (let seed = 1; seed <= GAMES_PER_SETUP; seed++) {
+      const { ranking, tokens } = simulate(COLORS, seed % 2 === 0, seed, true);
+      expect([...ranking].sort()).toEqual([...COLORS].sort());
+      expect(partnerOf(ranking[0]!)).toBe(ranking[1]);
+      for (const color of ranking.slice(0, 2)) expect(tokens[color]).toEqual([HOME, HOME, HOME, HOME]);
+    }
+  });
 
   it('replays identically from the same seed, and survives JSON', () => {
     const end = simulate(COLORS, true, 42);

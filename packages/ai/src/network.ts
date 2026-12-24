@@ -51,17 +51,27 @@ export class Network {
 
   /** Each player's score, in COLORS order. With two players it is their chance of winning. */
   scores(state: GameState): Scores {
-    const { ranking, phase } = state;
+    const { ranking, phase, rules } = state;
+    if (rules.teams) {
+      return phase === 'over' ? COLORS.map((c) => (ranking.indexOf(c) < 2 ? 1 : 0)) : this.chances(state);
+    }
     const scores =
       phase === 'over' ? [0, 0, 0, 0] : this.chances(state).map((p) => p * LOWER_PLACE ** ranking.length);
     ranking.forEach((color, place) => (scores[COLORS.indexOf(color)] = LOWER_PLACE ** place));
     return scores;
   }
 
-  /** The chance that each unfinished player is the next to finish. These add up to 1. */
+  /**
+   * The chance that each unfinished player is the next to finish. These add up to 1. In a team
+   * game it is the chance that their pair wins, from both partners' ratings together.
+   */
   chances(state: GameState): Scores {
     this.#read(state);
     const ratings = [0, 1, 2, 3].map((me) => (this.#count[me]! > 0 ? this.#rate(me) : -Infinity));
+    if (state.rules.teams) {
+      const chance = 1 / (1 + Math.exp(ratings[1]! + ratings[3]! - ratings[0]! - ratings[2]!));
+      return [chance, 1 - chance, chance, 1 - chance];
+    }
     const top = Math.max(...ratings);
     const shares = ratings.map((r) => Math.exp(r - top));
     const sum = shares.reduce((a, b) => a + b, 0);
@@ -80,7 +90,8 @@ export class Network {
     for (let c = 0; c < 4; c++) {
       const color = COLORS[c]!;
       this.#count[c] = 0;
-      if (!state.players.includes(color) || state.ranking.includes(color)) continue;
+      if (!state.players.includes(color)) continue;
+      if (!state.rules.teams && state.ranking.includes(color)) continue;
 
       const index = this.#index[c]!;
       const value = this.#value[c]!;

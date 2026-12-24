@@ -73,7 +73,7 @@ export function PublicRooms({
               key={room.code}
               title={room.hostName}
               colors={room.taken}
-              detail={`${room.taken.length} of ${COLORS.length} seats taken${room.quick ? ', starts by itself' : ''}`}
+              detail={`${room.teams ? '2 vs 2, ' : ''}${room.taken.length} of ${COLORS.length} seats taken${room.quick ? ', starts by itself' : ''}`}
             >
               <button
                 type="button"
@@ -93,7 +93,12 @@ export function PublicRooms({
                 key={match.code}
                 title={names}
                 colors={match.players.map((p) => p.color)}
-                detail={match.viewers === 0 ? 'Playing now' : `Playing now, ${viewers}`}
+                detail={[
+                  match.teams ? '2 vs 2, playing now' : 'Playing now',
+                  match.viewers > 0 && viewers,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
               >
                 <button
                   type="button"

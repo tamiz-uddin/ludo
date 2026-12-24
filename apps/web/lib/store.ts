@@ -99,8 +99,8 @@ const DEFAULT_NAMES: Names = {
   blue: PLAYER_STYLE.blue.label,
 };
 
-/** One line describing what just happened. */
-export function describe(events: readonly GameEvent[], names: Names): string {
+/** One line describing what just happened. Places mean nothing in a team game. */
+export function describe(events: readonly GameEvent[], names: Names, teams = false): string {
   const parts: string[] = [];
   for (const event of events) {
     if (event.type === 'rolled') parts.push(`${names[event.color]} rolled ${event.value}.`);
@@ -112,7 +112,8 @@ export function describe(events: readonly GameEvent[], names: Names): string {
       if (event.move.to === HOME) parts.push(`${names[event.move.color]} brought a token home!`);
     }
     if (event.type === 'finished') {
-      parts.push(`${names[event.color]} finished in place ${event.place}.`);
+      const name = names[event.color];
+      parts.push(teams ? `${name} has every token home.` : `${name} finished in place ${event.place}.`);
     }
   }
   return parts.join(' ');
@@ -271,12 +272,15 @@ export const useGame = create<GameStore>((set, get) => ({
   },
 
   settle: (id) => {
-    const { pending, names, message } = get();
+    const { game, pending, names, message } = get();
     if (pending?.id !== id) return;
     set({
       game: pending.result.state,
       pending: null,
-      message: pending.kind === 'move' ? describe(pending.result.events, names) : message,
+      message:
+        pending.kind === 'move'
+          ? describe(pending.result.events, names, game?.rules.teams)
+          : message,
     });
     playNext();
   },

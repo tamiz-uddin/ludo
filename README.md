@@ -62,7 +62,11 @@ so restarting it ends every online game. It needs a host that runs one long-live
 not a serverless one.
 
 Quick match seats strangers together with the default rules. The game starts 10 seconds after a second
-person joins, or almost at once when all four seats fill. It never adds bots to fill empty seats.
+person joins, or almost at once when all four seats fill. It adds no bots, except in a two against two match, where they
+take the empty seats.
+
+In the lobby of a two against two room, players choose partners by changing seats. Anyone can take a free or bot's seat, and
+the host can also swap with a person. Bots fill the seats still empty when the host starts.
 
 A room you create is private: only people with its link or code can join. Its host can also show it under Open rooms, where
 anyone can join while a seat is free. Quick matches that are still gathering appear there too. The list shows the host's
@@ -113,6 +117,14 @@ front of Nginx, set up Nginx's `real_ip` module too, or the limits per visitor w
 - The four start squares and four stars are safe: no captures, and tokens of any colour can share them.
 - Reaching home needs an exact roll.
 - Play continues until every place is decided.
-- Optional: two same-colour tokens on an unsafe square form a block that opponents cannot land on or pass.
+- Two tokens of one colour on any other square are a pair. Opponents cannot land there, so a pair cannot be captured.
+- Optional: opponents cannot pass a pair on an unsafe square either.
+
+Two against two is a separate game type for four players. Partners sit opposite each other: red with yellow, and green
+with blue. It changes these rules:
+
+- Partners cannot capture each other. They can share any square, and two tokens there are a pair even if one is from each.
+- A player whose tokens are all home keeps their turn, and rolls and moves for their partner.
+- The first pair with all eight tokens home wins, and the game ends there.
 
 Each rule that varies between households is a flag in `packages/engine/src/types.ts`.

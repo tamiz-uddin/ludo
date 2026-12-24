@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { RuleError, applyMove, applyRoll, createGame, legalMoves, ringIndex } from '../src/index.ts';
+import {
+  COLORS,
+  RuleError,
+  applyMove,
+  applyRoll,
+  createGame,
+  legalMoves,
+  moverOf,
+  ringIndex,
+} from '../src/index.ts';
 import type { GameState, RuleErrorCode } from '../src/index.ts';
 import { setup } from './helpers.ts';
 
@@ -102,10 +111,17 @@ describe('captures', () => {
     expect(result.state.captures).toEqual({ red: 1, green: 0, yellow: 0, blue: 0 });
   });
 
-  it('captures a whole stack when blocks are off', () => {
-    const state = play(setup({ red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }), 2, 0);
-    expect(state.tokens.yellow).toEqual([-1, -1, -1, -1]);
-    expect(state.captures.red).toBe(1);
+  it('cannot touch a pair, but can pass it', () => {
+    const state = setup({ red: [1, -1, -1, -1], yellow: [29, 29, -1, -1] }); // A pair on ring 3.
+    expect(movable(state, 1)).toEqual([0]);
+    expect(movable(state, 2)).toEqual([]);
+    expect(movable(state, 4)).toEqual([0]);
+    expect(play(state, 4, 0).tokens.yellow).toEqual([29, 29, -1, -1]);
+  });
+
+  it('can take a token once its pair has split', () => {
+    const state = play(setup({ red: [1, -1, -1, -1], yellow: [29, 30, -1, -1] }), 2, 0);
+    expect(state.tokens.yellow).toEqual([-1, 30, -1, -1]);
   });
 
   it('does not capture on a safe square', () => {
@@ -193,6 +209,62 @@ describe('finishing', () => {
       { players: ['red', 'green', 'yellow'], rules: { playForPlaces: false } },
     );
     expect(play(start, 3, 0)).toMatchObject({ phase: 'over', ranking: ['red'] });
+  });
+});
+
+describe('team games', () => {
+  const all = { players: [...COLORS], rules: { teams: true } };
+
+  it('need all four colours', () => {
+    expectError('INVALID_PLAYERS', () => createGame(['red', 'yellow'], { teams: true }));
+    expectError('INVALID_PLAYERS', () => createGame(['red', 'green', 'blue'], { teams: true }));
+  });
+
+  it('let partners share a square, where together they are a pair', () => {
+    // Yellow 29 is ring 3.
+    const state = play(setup({ red: [1, -1, -1, -1], yellow: [29, -1, -1, -1] }, all), 2, 0);
+    expect(state.tokens).toMatchObject({ red: [3, -1, -1, -1], yellow: [29, -1, -1, -1] });
+    expect(state.current).toBe('green');
+    // Blue 14 is ring 1, two behind them.
+    const blue = { ...state, current: 'blue' as const, tokens: { ...state.tokens, blue: [14, -1, -1, -1] } };
+    expect(movable(blue, 2)).toEqual([]);
+    expect(movable(blue, 3)).toEqual([0]);
+  });
+
+  it('still let opponents capture a lone token', () => {
+    // Green 42 is ring 3.
+    const state = play(setup({ red: [1, -1, -1, -1], green: [42, -1, -1, -1] }, all), 2, 0);
+    expect(state.tokens.green[0]).toBe(-1);
+  });
+
+  it('go on until both partners are home, moving the partner once finished', () => {
+    let state = setup({ red: [53, 56, 56, 56], yellow: [53, 56, 56, 56] }, all);
+    const finish = applyMove(roll(state, 3), 0);
+    expect(finish.events.map((e) => e.type)).toEqual(['moved', 'finished', 'turn']);
+    state = finish.state;
+    expect(state).toMatchObject({ current: 'red', phase: 'roll', ranking: ['red'] });
+    expect(moverOf(state)).toBe('yellow');
+    const end = applyMove(roll(state, 3), 0);
+    expect(end.events.map((e) => e.type)).toEqual(['moved', 'finished', 'gameOver']);
+    expect(end.state).toMatchObject({ phase: 'over', ranking: ['red', 'yellow', 'green', 'blue'] });
+  });
+
+  it('put the winning pair first even if an opponent finished before them', () => {
+    const state = {
+      ...setup({ red: [53, 56, 56, 56], green: [56, 56, 56, 56], yellow: [56, 56, 56, 56] }, all),
+      ranking: ['green', 'yellow'] as const,
+    };
+    expect(play(state, 3, 0).ranking).toEqual(['yellow', 'red', 'green', 'blue']);
+  });
+
+  it('do not skip a finished player, who can release the partner from the yard', () => {
+    const start = setup({ red: [1, -1, -1, -1], green: [56, 56, 56, 56] }, all);
+    let state: GameState = { ...start, ranking: ['green'] };
+    state = play(state, 1, 0);
+    expect(state.current).toBe('green');
+    state = play(state, 6, 2);
+    expect(state.tokens.blue).toEqual([-1, -1, 0, -1]);
+    expect(state.current).toBe('green');
   });
 });
 

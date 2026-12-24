@@ -26,7 +26,7 @@ const MOST_VIEWERS = 50;
 const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
 
 interface Seat {
-  readonly color: Color;
+  color: Color;
   readonly name: string;
   readonly gender: Gender;
   bot: Level | null;
@@ -41,6 +41,8 @@ export interface RoomHooks {
   rollDie: (game: GameState) => number;
   onState: (view: RoomView) => void;
   onUpdate: (update: GameUpdate) => void;
+  /** Two seats changed places in the lobby. Called before the new state is sent. */
+  onSwapped: (a: Color, b: Color) => void;
   /** Someone lost their seat without asking to leave. */
   onRemoved: (color: Color) => void;
   /** The match being watched is gone, so viewers should be sent away. */
@@ -125,9 +127,9 @@ export class Room {
     };
   }
 
-  /** Whether a quick match can add someone here. */
-  get isGathering(): boolean {
-    return this.isPublic && this.hasSpace;
+  /** Whether a quick match of this kind can add someone here. */
+  isGathering(teams: boolean): boolean {
+    return this.isPublic && this.rules.teams === teams && this.hasSpace;
   }
 
   private get hasSpace(): boolean {
@@ -143,6 +145,7 @@ export class Room {
       code: this.code,
       hostName: host.name,
       quick: this.isPublic,
+      teams: this.rules.teams,
       taken: COLORS.filter((c) => this.seats.has(c)),
     };
   }
@@ -157,6 +160,7 @@ export class Room {
         color,
         name,
       })),
+      teams: this.rules.teams,
       viewers: this.viewers.size,
     };
   }
@@ -212,18 +216,41 @@ export class Room {
     const seat = this.seats.get(color);
     if (seat && seat.bot === null) throw new RequestError('NOT_ALLOWED');
     if (level === null) this.seats.delete(color);
-    else {
-      this.seats.set(color, {
-        color,
-        name: seat?.name ?? randomName([...this.seats.values()].map((s) => s.name)),
-        gender: seat?.gender ?? GENDERS[Math.floor(Math.random() * GENDERS.length)]!,
-        bot: level,
-        connected: true,
-        away: false,
-        missed: 0,
-        lobbyTimer: undefined,
-      });
-    }
+    else this.seatBot(color, level);
+    this.changed();
+  }
+
+  /** Put a bot in a seat that is free or already a bot's. */
+  private seatBot(color: Color, level: Level) {
+    const seat = this.seats.get(color);
+    this.seats.set(color, {
+      color,
+      name: seat?.name ?? randomName([...this.seats.values()].map((s) => s.name)),
+      gender: seat?.gender ?? GENDERS[Math.floor(Math.random() * GENDERS.length)]!,
+      bot: level,
+      connected: true,
+      away: false,
+      missed: 0,
+      lobbyTimer: undefined,
+    });
+  }
+
+  /** Move someone to another seat, swapping with whoever has it. This is how partners are chosen. */
+  takeSeat(from: Color, to: Color) {
+    if (this.isPublic) throw new RequestError('NOT_ALLOWED');
+    if (this.game) throw new RequestError('STARTED');
+    if (from === to) return;
+    const seat = this.seats.get(from)!;
+    const other = this.seats.get(to);
+    if (other?.bot === null && from !== this.host) throw new RequestError('NOT_HOST');
+    seat.color = to;
+    this.seats.set(to, seat);
+    if (other) {
+      other.color = from;
+      this.seats.set(from, other);
+    } else this.seats.delete(from);
+    if (this.host === from) this.host = to;
+    this.hooks.onSwapped(from, to);
     this.changed();
   }
 
@@ -235,6 +262,10 @@ export class Room {
   }
 
   private begin() {
+    if (this.rules.teams) {
+      // Two against two needs everyone, so bots take the seats left over.
+      for (const color of COLORS) if (!this.seats.has(color)) this.seatBot(color, 'medium');
+    }
     for (const seat of this.seats.values()) {
       clearTimeout(seat.lobbyTimer);
       seat.away = false;

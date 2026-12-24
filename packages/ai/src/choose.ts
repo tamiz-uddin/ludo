@@ -22,7 +22,7 @@ export const HARD_WEIGHTS: Readonly<Weights> = {
 /** For the bots that look ahead. */
 export const DEFAULT_LIMITS: Readonly<SearchLimits> = { maxDepth: 5, timeMs: 300 };
 
-let expert: Network | null = null;
+const experts: { solo?: Network; team?: Network } = {};
 
 export interface BotOptions {
   /** Returns 0 up to but not including 1. Only affects the easy bot. */
@@ -42,6 +42,7 @@ export function chooseMove(state: GameState, level: Level, options: BotOptions =
 
   const limits = options.limits ?? DEFAULT_LIMITS;
   if (level === 'hard') return search(state, (s) => evaluate(s, HARD_WEIGHTS), limits);
-  const network = (expert ??= new Network(unpackWeights()));
+  const { teams } = state.rules;
+  const network = (experts[teams ? 'team' : 'solo'] ??= new Network(unpackWeights(teams)));
   return search(state, (s) => network.scores(s), limits);
 }

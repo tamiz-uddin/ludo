@@ -18,6 +18,7 @@ function setup(...dice: number[]) {
     rollDie: () => dice.shift() ?? 1,
     onState: (view) => (last = view),
     onUpdate: (update) => updates.push(update),
+    onSwapped: () => {},
     onRemoved: (color) => removed.push(color),
     onViewersDone,
     onClosed,
@@ -102,6 +103,68 @@ describe('lobby', () => {
   });
 });
 
+describe('team games', () => {
+  function teamRoom(options = {}) {
+    const swaps: [Color, Color][] = [];
+    const hooks = {
+      rollDie: () => 1,
+      onState: () => {},
+      onUpdate: () => {},
+      onSwapped: (a: Color, b: Color) => void swaps.push([a, b]),
+      onRemoved: () => {},
+      onViewersDone: () => {},
+      onClosed: () => {},
+    };
+    const room = new Room('ABCDE', { ...DEFAULT_RULES, teams: true }, DEFAULT_CONFIG, hooks, options);
+    room.join('A');
+    room.join('B');
+    const names = () => Object.fromEntries(room.view().seats.map((s) => [s.color, s.name]));
+    return { room, swaps, names };
+  }
+
+  it('fill the empty seats with bots', () => {
+    const { room } = teamRoom();
+    room.start('red');
+    expect(room.view().game?.players).toHaveLength(4);
+    expect(room.view().seats.map((s) => s.bot)).toEqual([null, 'medium', null, 'medium']);
+  });
+
+  it('let players change seats, but only the host swap with a person', () => {
+    const { room, swaps, names } = teamRoom();
+    refused('NOT_HOST', () => room.takeSeat('yellow', 'red'));
+    room.takeSeat('yellow', 'blue');
+    expect(names()).toEqual({ red: 'A', blue: 'B' });
+    room.takeSeat('red', 'blue');
+    expect(names()).toEqual({ red: 'B', blue: 'A' });
+    expect(room.view().host).toBe('blue');
+    room.setBot('blue', 'yellow', 'easy');
+    room.takeSeat('red', 'yellow');
+    expect(room.view().seats.map((s) => [s.color, s.bot])).toEqual([
+      ['red', 'easy'],
+      ['yellow', null],
+      ['blue', null],
+    ]);
+    expect(swaps).toEqual([['yellow', 'blue'], ['red', 'blue'], ['red', 'yellow']]);
+    room.start('blue');
+    refused('STARTED', () => room.takeSeat('blue', 'green'));
+  });
+
+  it('free the right seat when someone who moved goes offline', () => {
+    const { room, names } = teamRoom();
+    room.setConnected('yellow', false);
+    room.takeSeat('red', 'yellow');
+    vi.advanceTimersByTime(lobbyGraceMs);
+    expect(names()).toEqual({ yellow: 'A' });
+  });
+
+  it('do not let strangers in a quick match move', () => {
+    const { room } = teamRoom({ isPublic: true });
+    refused('NOT_ALLOWED', () => room.takeSeat('yellow', 'blue'));
+    vi.advanceTimersByTime(DEFAULT_CONFIG.quickStartMs);
+    expect(room.view().seats).toHaveLength(4);
+  });
+});
+
 describe('quick match', () => {
   const { quickStartMs, quickGraceMs } = DEFAULT_CONFIG;
 
@@ -111,6 +174,7 @@ describe('quick match', () => {
       rollDie: () => 1,
       onState: () => {},
       onUpdate: () => {},
+      onSwapped: () => {},
       onRemoved: (color: Color) => removed.push(color),
       onViewersDone: () => {},
       onClosed: () => {},
@@ -132,13 +196,13 @@ describe('quick match', () => {
     vi.advanceTimersByTime(quickStartMs - 4000);
     expect(room.view().game!.players).toEqual(['red', 'green', 'yellow']);
     expect(room.view().startMs).toBeNull();
-    expect(room.isGathering).toBe(false);
+    expect(room.isGathering(false)).toBe(false);
   });
 
   it('starts sooner when full', () => {
     const { room } = gather();
     for (const name of ['B', 'C', 'D']) room.join(name);
-    expect(room.isGathering).toBe(false);
+    expect(room.isGathering(false)).toBe(false);
     vi.advanceTimersByTime(2000);
     expect(room.view().game).not.toBeNull();
   });
@@ -307,6 +371,7 @@ describe('open rooms', () => {
       code: 'ABCDE',
       hostName: 'A',
       quick: false,
+      teams: false,
       taken: ['red', 'yellow'],
     });
     room.setListed('red', false);
@@ -368,6 +433,7 @@ describe('viewers', () => {
         { color: 'yellow', name: 'B' },
       ],
       viewers: 0,
+      teams: false,
     });
     room.setListed('red', false);
     expect(room.liveMatch()).toBeNull();

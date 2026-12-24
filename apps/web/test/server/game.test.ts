@@ -200,6 +200,33 @@ describe('rooms', () => {
     expect(second.room.startMs).toBeGreaterThan(0);
   });
 
+  it('keeps team and ordinary quick matches apart', async () => {
+    await boot();
+    const join = async (teams: boolean) =>
+      (await must(open(), 'room:quick', { name: 'A', gender: 'man', teams })).room.code;
+    const [team, solo] = [await join(true), await join(false)];
+    expect(solo).not.toBe(team);
+    expect(await join(true)).toBe(team);
+  });
+
+  it('tells both players when they swap seats, and keeps their tokens working', async () => {
+    await boot();
+    const [host, guest] = [open(), open()];
+    const { room } = await must(host, 'room:create', {
+      name: 'A',
+      gender: 'man',
+      rules: { ...DEFAULT_RULES, teams: true },
+    });
+    const { token } = await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    const seats = Promise.all(
+      [host, guest].map((c) => new Promise((resolve) => c.once('session:seat', resolve))),
+    );
+    await must(host, 'room:seat', { color: 'yellow' });
+    expect(await seats).toEqual(['yellow', 'red']);
+    expect((await must(open(), 'room:resume', { token })).color).toBe('red');
+    await must(host, 'room:start', {});
+  });
+
   it('lists public rooms to someone without a seat, and never private ones', async () => {
     await boot();
     await create(open(), 'Private');
@@ -217,9 +244,10 @@ describe('rooms', () => {
       code: listed.room.code,
       hostName: 'Host',
       quick: false,
+      teams: false,
       taken: ['red'],
     });
-    expect(rooms).toContainEqual(expect.objectContaining({ code: quick.room.code, quick: true }));
+    expect(rooms).toContainEqual(expect.objectContaining({ code: quick.room.code, quick: true, teams: false }));
     expect(JSON.stringify(rooms)).not.toContain(listed.token);
   });
 

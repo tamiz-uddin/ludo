@@ -6,6 +6,7 @@ import {
   SAFE_SQUARES,
   YARD,
   ringIndex,
+  sideOf,
 } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 
@@ -33,13 +34,14 @@ const PLACE_BONUS = 100;
 /** Rough chance that an opponent captures a token on this square on their next turn. */
 export function captureRisk(state: GameState, color: Color, square: number): number {
   if (SAFE_SQUARES.has(square)) return 0;
-  if (state.rules.blocks) {
-    const here = state.tokens[color].filter((p) => ringIndex(color, p) === square).length;
-    if (here >= 2) return 0;
-  }
+  const side = sideOf(state, color);
+  // A pair cannot be captured.
+  let here = 0;
+  for (const c of side) for (const p of state.tokens[c]) if (ringIndex(c, p) === square) here++;
+  if (here >= 2) return 0;
   let risk = 0;
   for (const other of state.players) {
-    if (other === color) continue;
+    if (side.includes(other)) continue;
     for (const progress of state.tokens[other]) {
       if (progress > LAST_RING_PROGRESS) continue;
       // A token in the yard needs a six first, which puts it on its start square.
@@ -67,13 +69,20 @@ function strength(state: GameState, color: Color, w: Weights): number {
     }
   }
   const place = state.ranking.indexOf(color);
-  if (place >= 0) total += PLACE_BONUS * (state.players.length - place);
+  if (state.rules.teams) {
+    // Only the pair's win counts, not who finishes first.
+    if (state.phase === 'over' && place < 2) total += PLACE_BONUS;
+  } else if (place >= 0) total += PLACE_BONUS * (state.players.length - place);
   return total;
 }
 
-/** Each colour's strength compared with the average of its opponents. */
+/** Each side's strength per player, compared with the average of its opponents. */
 export function evaluate(state: GameState, weights: Weights): Scores {
   const own = COLORS.map((c) => (state.players.includes(c) ? strength(state, c, weights) : 0));
+  if (state.rules.teams) {
+    const lead = (own[0]! + own[2]! - own[1]! - own[3]!) / 2;
+    return [lead, -lead, lead, -lead];
+  }
   const sum = own.reduce((a, b) => a + b, 0);
   const opponents = state.players.length - 1;
   return own.map((value) => value - (sum - value) / opponents);

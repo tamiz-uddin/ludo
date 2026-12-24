@@ -1,6 +1,6 @@
 'use client';
 
-import { COLORS, legalMoves } from '@ludo/engine';
+import { COLORS, legalMoves, moverOf } from '@ludo/engine';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Group, Vector3 } from 'three';
@@ -45,6 +45,7 @@ function Pieces() {
   }, [game, canAct]);
 
   if (!game || !places) return null;
+  const mover = moverOf(game);
   const canRoll = canAct && game.phase === 'roll';
 
   /** What a tap at a point on the board would do, if anything. */
@@ -54,7 +55,7 @@ function Pieces() {
       const [dx, dz] = layout.yardCentre(game.current);
       return Math.hypot(x - dx, z - dz) <= DIE_REACH ? () => roll() : null;
     }
-    const token = tappedToken([x, z], places[game.current], movable);
+    const token = tappedToken([x, z], places[mover], movable);
     return token === null ? null : () => move(token);
   };
 
@@ -87,7 +88,7 @@ function Pieces() {
             color={color}
             token={token}
             placement={placement}
-            movable={color === game.current && movable.has(token)}
+            movable={color === mover && movable.has(token)}
           />
         )),
       )}

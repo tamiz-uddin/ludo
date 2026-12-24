@@ -2,18 +2,19 @@
 
 import { LEVELS } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
-import { COLORS } from '@ludo/engine';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import { Badge } from './Badge.tsx';
 import { InviteLink } from './InviteLink.tsx';
+import { SeatList } from './SeatList.tsx';
 
 export function Lobby() {
   const room = useOnline((s) => s.room)!;
   const me = useOnline((s) => s.me);
   const connected = useOnline((s) => s.connected);
   const notice = useOnline((s) => s.notice);
-  const { setBot, setListed, start, leave } = useOnline.getState();
+  const { setBot, setListed, start, takeSeat, leave } = useOnline.getState();
+  const { teams } = room.rules;
   const isHost = room.host === me;
   const host = room.seats.find((s) => s.color === room.host);
 
@@ -41,16 +42,13 @@ export function Lobby() {
       )}
 
       <h2 className="mt-9 mb-3 font-semibold">Players</h2>
-      <ul className="space-y-2">
-        {COLORS.map((color) => {
+      <SeatList teams={teams}>
+        {(color) => {
           const seat = room.seats.find((s) => s.color === color);
           const { label } = PLAYER_STYLE[color];
           const isBot = seat !== undefined && seat.bot !== null;
           return (
-            <li
-              key={color}
-              className="surface flex min-h-14 items-center gap-3 rounded-xl px-3 py-2"
-            >
+            <li className="surface flex min-h-14 items-center gap-3 rounded-xl px-3 py-2">
               <Badge color={color} />
               <span className="sr-only">{label}:</span>
               {isHost && (!seat || isBot) ? (
@@ -87,10 +85,26 @@ export function Lobby() {
                   .filter(Boolean)
                   .join(', ')}
               </span>
+              {teams && color !== me && (!seat || isBot || isHost) && (
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={() => takeSeat(color)}
+                  aria-label={`${seat && !isBot ? 'Swap' : 'Sit here'}, ${label}`}
+                  className="key-quiet shrink-0 px-3 py-2 text-sm"
+                >
+                  {seat && !isBot ? 'Swap' : 'Sit here'}
+                </button>
+              )}
             </li>
           );
-        })}
-      </ul>
+        }}
+      </SeatList>
+      {teams && (
+        <p className="mt-3 text-sm text-muted">
+          Change seats to choose your partner. Bots take any seats left empty.
+        </p>
+      )}
 
       <p role="status" className="mt-6 min-h-6 text-muted">
         {!connected

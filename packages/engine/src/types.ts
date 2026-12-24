@@ -1,19 +1,22 @@
 import type { Color } from './board.ts';
 
 export interface Rules {
-  /** Two same-colour tokens on an unsafe square stop opponents landing or passing. */
+  /** Partners sit opposite each other and win together. Needs all four colours. */
+  teams: boolean;
+  /** Opponents cannot pass a pair on an unsafe square. They can never land on one. */
   blocks: boolean;
   /** A third consecutive six ends the turn without a move. */
   threeSixesForfeit: boolean;
   bonusOnCapture: boolean;
   bonusOnHome: boolean;
-  /** Keep playing for 2nd and 3rd place after someone wins. */
+  /** Keep playing for 2nd and 3rd place after someone wins. Team games ignore this. */
   playForPlaces: boolean;
   /** Sixes and captures come up more often, depending on the game. Otherwise the dice are even. */
   livelyDice: boolean;
 }
 
 export const DEFAULT_RULES: Readonly<Rules> = {
+  teams: false,
   blocks: false,
   threeSixesForfeit: true,
   bonusOnCapture: true,
@@ -40,7 +43,7 @@ export interface GameState {
   readonly sinceSix: Readonly<Record<Color, number>>;
   /** Moves each colour has made that captured. */
   readonly captures: Readonly<Record<Color, number>>;
-  /** Finishing order, winner first. */
+  /** Finishing order, winner first. Once a team game is over, the winning pair comes first. */
   readonly ranking: readonly Color[];
 }
 

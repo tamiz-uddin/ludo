@@ -40,6 +40,22 @@ describe('network', () => {
     expect(asGreen).toBeCloseTo(asRed, 5);
   });
 
+  it('gives partners the same chance, and counts a finished one', () => {
+    const tokens = {
+      red: [HOME, HOME, HOME, HOME],
+      green: [3, -1, -1, -1],
+      yellow: [40, 30, 5, -1],
+      blue: [9, -1, -1, -1],
+    };
+    const game = { ...createGame(['red', 'green', 'yellow', 'blue'], { teams: true }), tokens };
+    const partners = new Network(unpackWeights(true));
+    const [red, green, yellow, blue] = partners.chances({ ...game, ranking: ['red'] });
+    expect(red).toBe(yellow);
+    expect(green).toBe(blue);
+    expect(red! + green!).toBeCloseTo(1);
+    expect(red).toBeGreaterThan(0.8);
+  });
+
   it('ranks finishing above every unfinished position, and by place', () => {
     const game = position({
       red: [HOME, HOME, HOME, HOME],

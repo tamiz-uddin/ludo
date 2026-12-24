@@ -95,7 +95,7 @@ test.describe('with reduced motion', () => {
       await page.getByLabel(`${color} player`).selectOption('person');
     }
     await page.getByText('Rules', { exact: true }).first().click();
-    await page.getByLabel('Two matching tokens block the path').check();
+    await page.getByLabel('Opponents cannot pass two matching tokens').check();
     await page.getByRole('button', { name: 'Start game' }).click();
     await expect(page.locator('header li')).toHaveCount(4);
 
@@ -104,6 +104,31 @@ test.describe('with reduced motion', () => {
     await page.screenshot({ path: testInfo.outputPath('results.png') });
     expect(errors).toEqual([]);
   });
+});
+
+test('a team game ends with both partners winning', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    localStorage.setItem('ludo.settings', JSON.stringify({ sound: true, graphics: 'low' }));
+  });
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.getByText('2 vs 2 teams').click();
+  await expect(page.getByLabel('Green player')).toHaveValue('medium');
+  await page.getByLabel('Name for Red').fill('Asha');
+  for (const [color, name] of [['Green', 'Bela'], ['Yellow', 'Chad'], ['Blue', 'Dina']] as const) {
+    await page.getByLabel(`${color} player`).selectOption('person');
+    await page.getByLabel(`Name for ${color}`).fill(name);
+  }
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.locator('header li').filter({ hasText: 'Team 1' })).toHaveCount(2);
+
+  await playToEnd(page);
+  await expect(page.locator('#results-title')).toHaveText(
+    /^(Asha and Chad|Chad and Asha|Bela and Dina|Dina and Bela) win$/,
+  );
+  await page.screenshot({ path: testInfo.outputPath('results.png') });
+  expect(errors).toEqual([]);
 });
 
 test('the only token that can move goes by itself', async ({ page }) => {

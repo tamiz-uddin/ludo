@@ -33,6 +33,18 @@ describe('strength', () => {
     expect(rate).toBeGreaterThan(0.6);
   });
 
+  it('expert beats hard as a team', { timeout: 60_000 }, () => {
+    const now = { maxDepth: 0, timeMs: Infinity };
+    const rate = winRate(
+      (state) => chooseMove(state, 'expert', { limits: now }),
+      (state) => chooseMove(state, 'hard', { limits: now }),
+      { from: 1, count: 300 },
+      4,
+      { teams: true },
+    );
+    expect(rate).toBeGreaterThan(0.53);
+  });
+
   it('hard beats easy with blocks on', { timeout: 30_000 }, () => {
     const rate = winRate(bot('hard'), bot('easy'), { from: 1, count: 50 }, 2, { blocks: true });
     expect(rate).toBeGreaterThan(0.8);

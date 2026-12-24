@@ -1,17 +1,30 @@
 'use client';
 
-import { HOME, YARD, legalMoves } from '@ludo/engine';
+import { HOME, YARD, legalMoves, moverOf, partnerOf } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useOnline } from '../lib/online.ts';
-import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
+import { LEVEL_LABEL, PLAYER_STYLE, TEAMS } from '../lib/players.ts';
 import { starFor } from '../lib/stars.ts';
 import { selectCanAct, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
 import { useAutoPlay } from './useAutoPlay.ts';
 import { useSecondsLeft } from './useSecondsLeft.ts';
+
+/** The player looking at this screen, or null if several share it or they are only watching. */
+function selectViewer({ remote, seats }: ReturnType<typeof useGame.getState>): Color | null {
+  if (remote) return remote.me;
+  const people = (Object.keys(seats) as Color[]).filter((color) => seats[color] === 'person');
+  return people.length === 1 ? people[0]! : null;
+}
+
+/** What to say about a player's side in a team game. */
+function sideNote(color: Color, viewer: Color | null): string | false {
+  if (viewer === null) return `Team ${TEAMS.findIndex((team) => team.includes(color)) + 1}`;
+  return color === partnerOf(viewer) && 'Partner';
+}
 
 function PlayerChip({ color }: { color: Color }) {
   const game = useGame((s) => s.game)!;
@@ -24,9 +37,12 @@ function PlayerChip({ color }: { color: Color }) {
   const genders = useGame((s) => s.genders);
   const deal = useGame((s) => s.deal);
   const { file, region } = starFor(color, genders[color], game.captures[color], deal);
+  const viewer = useGame(selectViewer);
   const home = game.tokens[color].filter((p) => p === HOME).length;
+  const side = game.rules.teams && sideNote(color, viewer);
   const notes = [
-    seat !== 'person' && LEVEL_LABEL[seat],
+    // There is only room for one of these on a phone.
+    side || (seat !== 'person' && LEVEL_LABEL[seat]),
     you && 'You',
     online && !online.connected && 'Offline',
     online?.connected && online.away && 'Away',
@@ -107,12 +123,14 @@ function Trophy() {
 }
 
 function Results() {
-  const { ranking, captures } = useGame((s) => s.game)!;
+  const { ranking, captures, rules } = useGame((s) => s.game)!;
   const genders = useGame((s) => s.genders);
   const deal = useGame((s) => s.deal);
   const photo = (color: Color) =>
     `/board/${starFor(color, genders[color], captures[color], deal).file}`;
-  const winner = ranking[0]!;
+  /** How many players share each place. */
+  const share = rules.teams ? 2 : 1;
+  const winners = ranking.slice(0, share);
   const names = useGame((s) => s.names);
   const local = useGame.getState();
   const online = useOnline.getState();
@@ -131,20 +149,23 @@ function Results() {
     >
       <div className="surface w-full max-w-sm animate-pop rounded-3xl p-6 [animation-delay:900ms] short:flex short:max-w-2xl short:items-center short:gap-6 short:p-4">
         <div className="text-center short:w-52 short:shrink-0">
-          <div className="relative mx-auto size-36 short:size-28">
+          <div className={`relative mx-auto ${rules.teams ? 'h-32 w-60 short:h-24 short:w-44' : 'size-36 short:size-28'}`}>
             <span
               aria-hidden
               className="absolute -inset-8 rounded-full bg-[radial-gradient(closest-side,rgb(224_180_95/0.5),transparent)]"
             />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={photo(winner)}
-              alt=""
-              width={144}
-              height={144}
-              draggable={false}
-              className="relative size-full rounded-full object-cover shadow-[0_0_0_4px_#e0b45f,0_0_0_7px_#0b2523,0_14px_30px_-8px_rgb(0_0_0/0.8)]"
-            />
+            {winners.map((color, i) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={color}
+                src={photo(color)}
+                alt=""
+                width={144}
+                height={144}
+                draggable={false}
+                className={`absolute inset-y-0 aspect-square h-full w-auto rounded-full object-cover shadow-[0_0_0_4px_#e0b45f,0_0_0_7px_#0b2523,0_14px_30px_-8px_rgb(0_0_0/0.8)] ${i === 0 ? 'left-0' : 'right-0'}`}
+              />
+            ))}
             <span className="absolute -right-3 -bottom-2 size-15 animate-deal drop-shadow-lg [animation-delay:1150ms] short:size-12">
               <Trophy />
             </span>
@@ -153,7 +174,7 @@ function Results() {
             id="results-title"
             className="mt-5 text-3xl font-black [overflow-wrap:anywhere] short:mt-3 short:text-2xl"
           >
-            {names[winner]} wins
+            {winners.map((color) => names[color]).join(' and ')} {rules.teams ? 'win' : 'wins'}
           </h2>
         </div>
         <div className="min-w-0 flex-1">
@@ -161,10 +182,12 @@ function Results() {
             {ranking.map((color, i) => (
               <li
                 key={color}
-                className={`flex animate-rise items-center gap-3 rounded-xl px-3 py-2 short:py-1.5 ${i === 0 ? 'bg-brass/15 font-bold' : 'bg-white/5'}`}
+                className={`flex animate-rise items-center gap-3 rounded-xl px-3 py-2 short:py-1.5 ${i < share ? 'bg-brass/15 font-bold' : 'bg-white/5'}`}
                 style={{ animationDelay: `${1050 + i * 110}ms` }}
               >
-                <span className={`w-4 ${i === 0 ? 'text-brass' : 'text-muted'}`}>{i + 1}</span>
+                <span className={`w-4 ${i < share ? 'text-brass' : 'text-muted'}`}>
+                  {Math.floor(i / share) + 1}
+                </span>
                 <Badge color={color} />
                 <span className="min-w-0 flex-1 truncate">{names[color]}</span>
                 <span className="shrink-0 text-sm font-normal text-muted tabular-nums">
@@ -182,7 +205,7 @@ function Results() {
                 type="button"
                 autoFocus
                 disabled={busy}
-                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender)}
+                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender, rules.teams)}
                 className={primary}
               >
                 New match
@@ -327,7 +350,9 @@ function Controls() {
   let prompt = '';
   let hint = '';
   if (canRoll) {
-    prompt = `${names[game.current]} to roll.`;
+    const mover = moverOf(game);
+    const forWhom = mover === game.current ? '' : ` for ${names[mover]}`;
+    prompt = `${names[game.current]} to roll${forWhom}.`;
     hint = 'Tap the dice.';
   } else if (moves.length > 1) hint = 'Tap a token to move it.';
   else if ((botTurn || online) && game.phase !== 'over' && message === '') {

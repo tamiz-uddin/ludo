@@ -13,10 +13,12 @@ import { Badge } from './Badge.tsx';
 import { Expander } from './Expander.tsx';
 import { GenderField } from './GenderField.tsx';
 import { RulesFields, rulesSummary } from './RulesFields.tsx';
+import { SeatList } from './SeatList.tsx';
+import { TeamsField } from './TeamsField.tsx';
 
 export function SetupForm() {
   const start = useGame((s) => s.start);
-  const [seats, setSeats] = useState<Record<Color, Seat | 'none'>>({
+  const [picked, setPicked] = useState<Record<Color, Seat | 'none'>>({
     red: 'person',
     green: 'none',
     yellow: 'medium',
@@ -26,16 +28,21 @@ export function SetupForm() {
   const [genders, setGenders] = useState<Genders>(DEFAULT_GENDERS);
   // After the first render, because the server cannot know which names will be picked.
   useEffect(() => {
-    const picked: string[] = [];
-    for (let i = 0; i < COLORS.length; i++) picked.push(randomName(picked));
+    const random: string[] = [];
+    for (let i = 0; i < COLORS.length; i++) random.push(randomName(random));
     setNames((typed) => {
       const filled = { ...typed };
-      COLORS.forEach((color, i) => (filled[color] ||= picked[i]!));
+      COLORS.forEach((color, i) => (filled[color] ||= random[i]!));
       return filled;
     });
   }, []);
 
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
+  const { teams } = rules;
+  // Two against two needs everyone, so bots take the seats left over.
+  const seats = Object.fromEntries(
+    COLORS.map((c) => [c, teams && picked[c] === 'none' ? 'medium' : picked[c]]),
+  ) as Record<Color, Seat | 'none'>;
 
   const colors = COLORS.filter((c) => seats[c] !== 'none');
   const ready = colors.length >= 2;
@@ -58,15 +65,16 @@ export function SetupForm() {
 
   return (
     <form onSubmit={submit} className="space-y-5">
+      <TeamsField teams={teams} onChange={(on) => setRules({ ...rules, teams: on })} />
+
       <fieldset className="min-w-0">
         <legend className="mb-3 font-semibold">Players</legend>
-        <div className="space-y-2">
-          {COLORS.map((color) => {
+        <SeatList teams={teams}>
+          {(color) => {
             const { label } = PLAYER_STYLE[color];
             const playing = seats[color] !== 'none';
             return (
-              <div
-                key={color}
+              <li
                 className={`flex flex-wrap items-center gap-2 py-1 transition-opacity duration-300 ${playing ? '' : 'opacity-60'}`}
               >
                 <span className="flex w-23 shrink-0 items-center gap-2.5 font-semibold">
@@ -77,11 +85,11 @@ export function SetupForm() {
                   aria-label={`${label} player`}
                   value={seats[color]}
                   onChange={(e) =>
-                    setSeats({ ...seats, [color]: e.target.value as Seat | 'none' })
+                    setPicked({ ...picked, [color]: e.target.value as Seat | 'none' })
                   }
                   className={`field min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 shrink-0' : 'flex-1'}`}
                 >
-                  <option value="none">Not playing</option>
+                  {!teams && <option value="none">Not playing</option>}
                   <option value="person">Person</option>
                   {LEVELS.map((level) => (
                     <option key={level} value={level}>
@@ -112,10 +120,10 @@ export function SetupForm() {
                     />
                   </div>
                 )}
-              </div>
+              </li>
             );
-          })}
-        </div>
+          }}
+        </SeatList>
         <p className="mt-3 text-sm text-muted">
           Men get actresses in their yard, and women get actors. Each capture brings a new star.
         </p>

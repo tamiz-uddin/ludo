@@ -64,7 +64,7 @@ interface OnlineStore {
   create: (name: string, gender: Gender, rules: Rules, listed: boolean) => Promise<void>;
   join: (code: string, name: string, gender: Gender) => Promise<void>;
   /** Play with strangers. */
-  quick: (name: string, gender: Gender) => Promise<void>;
+  quick: (name: string, gender: Gender, teams: boolean) => Promise<void>;
   /** Watch a match without playing. */
   watch: (code: string) => Promise<void>;
   /** Go back to the seat or match this tab already had, if any. */
@@ -73,6 +73,8 @@ interface OnlineStore {
   /** Let strangers find this room, or hide it. */
   setListed: (listed: boolean) => void;
   setBot: (color: Color, level: Level | null) => void;
+  /** Move to another seat in the lobby, swapping with whoever has it. */
+  takeSeat: (color: Color) => void;
   start: () => void;
   toLobby: () => void;
   back: () => void;
@@ -111,6 +113,7 @@ async function getSocket(): Promise<GameSocket> {
     });
     useGame.getState().receive(update);
   });
+  created.on('session:seat', (me) => useOnline.setState({ me }));
   created.on('session:replaced', () => forget('This seat was opened in another tab.'));
   created.on('watch:ended', () => {
     if (useOnline.getState().watching) forget(MATCH_OVER);
@@ -325,7 +328,7 @@ export const useOnline = create<OnlineStore>(() => ({
   create: (name, gender, rules, listed) =>
     openRoom('room:create', { name, gender, rules, listed }),
   join: (code, name, gender) => openRoom('room:join', { code, name, gender }),
-  quick: (name, gender) => openRoom('room:quick', { name, gender }),
+  quick: (name, gender, teams) => openRoom('room:quick', { name, gender, teams }),
   watch: openMatch,
   restore: () => {
     if (socket || !hasRoomToRestore()) return;
@@ -341,6 +344,7 @@ export const useOnline = create<OnlineStore>(() => ({
   },
   setListed: (listed) => void command('room:listed', { listed }),
   setBot: (color, level) => void command('room:bot', { color, level }),
+  takeSeat: (color) => void command('room:seat', { color }),
   start: () => void command('room:start', {}),
   toLobby: () => void command('room:lobby', {}),
   back: () => void command('game:back', {}),

@@ -14,6 +14,15 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
+/** Whether someone has won. A team game goes on until a pair has. */
+export function isDecided({ rules, phase, ranking }: GameState): boolean {
+  return rules.teams ? phase === 'over' : ranking.length > 0;
+}
+
+export function winners({ rules, ranking }: GameState): readonly Color[] {
+  return ranking.slice(0, rules.teams ? 2 : 1);
+}
+
 /** Play until someone wins, and return their colour. */
 export function playGame(
   bots: Partial<Record<Color, Bot>>,
@@ -22,7 +31,7 @@ export function playGame(
 ): Color {
   const random = seededRandom(seed);
   let state = createGame(Object.keys(bots) as Color[], rules);
-  while (state.ranking.length === 0) {
+  while (!isDecided(state)) {
     state =
       state.phase === 'roll'
         ? applyRoll(state, rollFrom(state, random())).state
