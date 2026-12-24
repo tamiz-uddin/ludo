@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FOV, START_DIRECTION, dragKind, dragTurn, fitView, restingTurn } from '../lib/camera.ts';
+import { FOV, START_DIRECTION, dragKind, dragTurn, fitView, homeTurn, restingTurn } from '../lib/camera.ts';
 import { drop, throwHeight } from '../components/scene/motion.ts';
 import { tappedToken } from '../lib/taps.ts';
 
@@ -59,6 +59,12 @@ describe('dragging', () => {
   it('takes the short way round behind the board', () => {
     const turn = dragTurn('grab', { x: 0.5, z: -6 }, { x: -0.5, z: -6 }, far);
     expect(Math.abs(turn)).toBeLessThan(0.2);
+  });
+
+  it('goes back upright the short way, however far it was spun', () => {
+    expect(homeTurn(1)).toBe(0);
+    expect(homeTurn(Math.PI * 1.2)).toBeCloseTo(Math.PI * 2);
+    expect(homeTurn(-Math.PI * 4.5)).toBeCloseTo(-Math.PI * 4);
   });
 
   it('comes to rest square when nearly square', () => {

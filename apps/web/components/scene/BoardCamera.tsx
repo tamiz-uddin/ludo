@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { MathUtils, Vector3 } from 'three';
 import type { PerspectiveCamera } from 'three';
-import { START_DIRECTION, dragKind, dragTurn, fitView, restingTurn } from '../../lib/camera.ts';
+import { START_DIRECTION, dragKind, dragTurn, fitView, homeTurn, restingTurn } from '../../lib/camera.ts';
 import type { DragKind, Spot } from '../../lib/camera.ts';
 import { reportFps } from '../../lib/settings.ts';
 import { TOP } from './Board.tsx';
@@ -33,6 +33,8 @@ const DRAG_PIXELS = 8;
 /** How quickly the board catches up with a finger, and how gently it stops when let go. */
 const FOLLOW = 26;
 const COAST = 5;
+/** How long the board stays turned or zoomed in after it is let go. */
+const RETURN_MS = 3000;
 
 interface Finger {
   x: number;
@@ -42,7 +44,8 @@ interface Finger {
 /**
  * Holds the camera, so that dragging feels like turning a real board on a table. The spot under
  * the finger stays under the finger, and the board coasts to a stop when let go.
- * The whole board stays on screen at every angle.
+ * The whole board stays on screen at every angle. Left alone, it turns back and zooms out again, so
+ * the player's yard is never left upside down or out of sight.
  */
 export function BoardCamera() {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
@@ -100,6 +103,17 @@ export function BoardCamera() {
       };
     };
 
+    let returning: ReturnType<typeof setTimeout> | undefined;
+    const returnSoon = () => {
+      clearTimeout(returning);
+      returning = setTimeout(() => {
+        goal.current.turn = homeTurn(goal.current.turn);
+        goal.current.zoom = 1;
+        rate.current = COAST;
+        invalidate();
+      }, RETURN_MS);
+    };
+
     const zoomBy = (factor: number) => {
       goal.current.zoom = MathUtils.clamp(goal.current.zoom * factor, CLOSEST, 1);
       rate.current = FOLLOW / 2;
@@ -108,6 +122,7 @@ export function BoardCamera() {
 
     const onDown = (event: PointerEvent) => {
       if (intro.current < INTRO_SECONDS || event.button !== 0) return;
+      clearTimeout(returning);
       fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       kind = null;
       spin = 0;
@@ -169,6 +184,7 @@ export function BoardCamera() {
         kind = null;
         return;
       }
+      returnSoon();
       if (kind === 'grab' || kind === 'slide') {
         const held = event.timeStamp - movedAt > 70;
         const coast = held ? 0 : MathUtils.clamp(spin, -9, 9) / COAST;
@@ -184,6 +200,7 @@ export function BoardCamera() {
       if (intro.current < INTRO_SECONDS) return;
       const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 32 : 1;
       zoomBy(Math.exp(MathUtils.clamp(event.deltaY * pixels, -240, 240) * 0.0015));
+      if (fingers.size === 0) returnSoon();
     };
 
     // Otherwise the browser would scroll or zoom the page instead.
@@ -194,6 +211,7 @@ export function BoardCamera() {
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      clearTimeout(returning);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onMove);

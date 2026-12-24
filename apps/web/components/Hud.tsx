@@ -83,7 +83,12 @@ function PlayerChip({ color }: { color: Color }) {
           {you && <span className="sr-only"> (you)</span>}
         </span>
         <span className="block truncate text-xs text-muted md:whitespace-normal short:truncate">
-          {[...notes, region].join(', ')}
+          {notes.join(', ')}
+          {/* Upright phones have room for one or the other. */}
+          <span className={notes.length > 0 ? 'max-md:portrait:sr-only' : ''}>
+            {notes.length > 0 && ', '}
+            {region}
+          </span>
           <span className="sr-only">, </span>
           <span className="sr-only">{home}/4 home</span>
         </span>
@@ -328,7 +333,7 @@ function Viewers() {
 }
 
 const TURN =
-  'flex min-w-0 items-center gap-3 wide:surface wide:min-h-16 wide:w-full wide:rounded-xl wide:px-3 wide:py-2.5 wide:short:flex-col wide:short:text-center';
+  'surface flex min-w-0 items-center gap-3 rounded-xl px-3 py-1.5 wide:min-h-16 wide:w-full wide:py-2.5 wide:short:flex-col wide:short:text-center';
 
 function Controls() {
   const game = useGame((s) => s.game)!;
@@ -370,16 +375,19 @@ function Controls() {
   else if ((botTurn || online) && game.phase !== 'over' && message === '') {
     prompt = `${names[game.current]} is playing.`;
   }
+  // Between turns there is nothing to say, so the empty panel goes too.
+  const quiet = !showTime && !message && !prompt && !hint;
   const button = 'key min-h-11 min-w-11 px-3';
 
   return (
     <section
       aria-label="Turn"
-      className="relative col-span-2 row-start-4 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-span-1 wide:col-start-1 wide:row-start-2 wide:items-start wide:short:col-start-3 wide:short:items-end wide:short:pb-3"
+      // The board can be zoomed in behind this, so touches pass through to it.
+      className="pointer-events-none relative z-10 col-[1/3] row-start-4 flex min-h-14 items-center justify-center gap-3 px-3 wide:col-[1/2] wide:row-start-2 wide:items-start wide:short:col-[3/4] wide:short:items-end wide:short:pb-3"
     >
       <div
         // The results take over once the game ends.
-        className={game.phase === 'over' ? 'sr-only' : TURN}
+        className={game.phase === 'over' ? 'sr-only' : `${TURN} ${quiet ? 'not-wide:opacity-0' : ''}`}
       >
         {showTime && <Countdown seconds={seconds} hex={PLAYER_STYLE[game.current].hex} />}
         <p role="status" className="min-w-0 leading-snug">
@@ -391,7 +399,7 @@ function Controls() {
       </div>
       {/* Playing is by tapping the board. These serve keyboards and screen readers, and show on focus. */}
       {!watching && (
-        <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:bottom-full focus-within:z-10 wide:focus-within:top-full wide:focus-within:bottom-auto wide:short:focus-within:top-auto wide:short:focus-within:bottom-full focus-within:flex focus-within:gap-2">
+        <div className="pointer-events-auto sr-only focus-within:not-sr-only focus-within:absolute focus-within:bottom-full focus-within:z-10 wide:focus-within:top-full wide:focus-within:bottom-auto wide:short:focus-within:top-auto wide:short:focus-within:bottom-full focus-within:flex focus-within:gap-2">
           {moves.length > 0 ? (
             moves.map((m) => (
               <button
@@ -426,19 +434,24 @@ export function Hud({ children }: { children: ReactNode }) {
   const low = useSettings(selectLow);
   return (
     <>
-      <header className="min-w-0 p-3 pr-0 wide:pr-3">
+      <header className="col-start-1 row-start-1 min-w-0 p-3 pr-0 wide:pr-3">
         <ul className="grid grid-cols-2 gap-2 md:flex wide:grid wide:grid-cols-1">
           {game.players.map((color) => (
             <PlayerChip key={color} color={color} />
           ))}
         </ul>
       </header>
-      <div className="p-3 wide:col-start-3 wide:row-start-1 wide:justify-self-end">
+      <div className="col-start-2 row-start-1 p-3 wide:col-start-3 wide:justify-self-end">
         <Menu />
         <Viewers />
       </div>
       <Controls />
-      <div className="relative col-span-2 row-start-3 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
+      {/*
+        On an upright phone the board has all the space below the players, so it can be zoomed in
+        without being cut off. The padding is the height of the turn panel, and keeps the board
+        centred above it.
+      */}
+      <div className="relative col-[1/3] row-[2/6] min-h-0 min-w-0 pb-14 wide:col-[2/3] wide:row-[1/3] wide:pb-0">
         {/*
           Fade the edges, so the board's shadow and falling pieces do not end at a hard line. It costs
           an extra pass over every frame, so slow devices go without.

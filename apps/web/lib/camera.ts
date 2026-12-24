@@ -89,6 +89,11 @@ export function dragTurn(kind: DragKind, from: Spot, to: Spot, start: Spot): num
 const QUARTER = Math.PI / 2;
 const SNAP = 0.22;
 
+/** The nearest angle at which the player's own yard is at the bottom left again. */
+export function homeTurn(turn: number): number {
+  return Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+}
+
 /** Where a turning board comes to rest: square to the player if it was nearly so anyway. */
 export function restingTurn(turn: number): number {
   const square = Math.round(turn / QUARTER) * QUARTER;
