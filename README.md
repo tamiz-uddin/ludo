@@ -46,6 +46,7 @@ In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard
 move a token, or `Tab` shows the same choices as buttons. When only one token can move,
 it moves by itself. Drag the board to turn it, pull it up or down from
 the top or bottom to tilt it, and pinch or scroll to zoom. Three seconds after you let go, it turns back and zooms out. The menu has sound and graphics settings.
+Besides the recordings, `apps/web/lib/funny.ts` makes cartoon sounds in code, for sixes, wasted rolls, pairs and chat reactions.
 Automatic graphics drops shadows, reflections and most particles when the opening sweep or two dice rolls in a row run
 below 35 frames a second, and makes the picture coarser if that is not enough. It remembers a slow device for a week, and
 starts light on phones with 2 GB of memory or less. The fastest setting does all of this from the start. Players whose

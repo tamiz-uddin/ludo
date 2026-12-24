@@ -1,3 +1,7 @@
+import { YARD, boardOf, ringIndex, sideOf } from '@ludo/engine';
+import type { Color, GameState, Move, Result } from '@ludo/engine';
+import { isFunny, playFunny } from './funny.ts';
+import type { Funny } from './funny.ts';
 import { useSettings } from './settings.ts';
 
 /** Recordings, and the silence to skip at the start of each, in seconds. */
@@ -10,7 +14,7 @@ const CLIPS = {
 type Clip = keyof typeof CLIPS;
 
 /** Everything but the recordings is made in code, so there is nothing to download. */
-export type Sound = 'roll' | 'hop' | 'home' | 'win' | 'turn' | Clip;
+export type Sound = 'roll' | 'hop' | 'home' | 'win' | 'turn' | Clip | Funny;
 
 /**
  * The sound for a player who has now been captured this many times. After two captures, then after
@@ -18,6 +22,35 @@ export type Sound = 'roll' | 'hop' | 'home' | 'win' | 'turn' | Clip;
  */
 export function captureSound(times: number): Clip {
   return times % 5 === 2 || times % 5 === 0 ? 'manushPannai' : 'cry';
+}
+
+/**
+ * What to play when the die stops, if anything. Early on most rolls cannot be played, so that is only
+ * funny with a token out on the board. `luck` is from 0 up to but not including 1, for variety.
+ */
+export function rollSound(before: GameState, { events }: Result, luck: number): Funny | null {
+  if (events.some((e) => e.type === 'forfeited')) return 'raspberry';
+  if (events.some((e) => e.type === 'noMove')) {
+    const { home } = boardOf(before);
+    const isOut = before.tokens[before.current].some((p) => p !== YARD && p !== home);
+    return isOut ? (luck < 0.5 ? 'womp' : 'raspberry') : null;
+  }
+  const rolled = events.find((e) => e.type === 'rolled');
+  return rolled?.value === 6 ? (luck < 0.5 ? 'boing' : 'whistle') : null;
+}
+
+/** What to play for a move without a capture, by what is on the square it ends on. */
+export function moveSound(after: GameState, { color, token, from, to, pairedWith }: Move): Funny | null {
+  if (from === YARD) return 'pop';
+  const board = boardOf(after);
+  const square = ringIndex(board, color, to);
+  if (square === null || board.safe.has(square) || pairedWith !== null) return null;
+  const isThere = (other: Color) =>
+    after.tokens[other].some((p, i) => (other !== color || i !== token) && ringIndex(board, other, p) === square);
+  const side = sideOf(after, color);
+  // A new pair, or running into someone else's.
+  if (side.some(isThere)) return 'quack';
+  return after.players.some((other) => !side.includes(other) && isThere(other)) ? 'bonk' : null;
 }
 
 let context: AudioContext | null = null;
@@ -129,6 +162,10 @@ export function play(sound: Sound) {
     notes.forEach((note, i) =>
       tone(ctx, note, note, { at: i * gap, length: 0.28, volume }, 'triangle'),
     );
+  if (isFunny(sound)) {
+    playFunny(ctx, sound);
+    return;
+  }
   switch (sound) {
     case 'roll':
       // Timed to the bounces of the die.

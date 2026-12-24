@@ -1,6 +1,8 @@
 import type { Color } from '@ludo/engine';
 import type { ChatMessage, ChatReaction } from '@ludo/protocol';
 import { create } from 'zustand';
+import { REACTION_SOUND } from './funny.ts';
+import { play } from './sound.ts';
 
 /** How long something stays next to the name of whoever said it. */
 const BUBBLE_MS = 5000;
@@ -62,6 +64,7 @@ export const useChat = create<ChatStore>((set, get) => {
     see: (reaction) => {
       if (get().muted.includes(voiceOf(reaction))) return;
       showBubble(reaction.color, { id: reaction.id, text: reaction.reaction, isReaction: true });
+      play(REACTION_SOUND[reaction.reaction]);
     },
     clear: () => set(EMPTY),
   };

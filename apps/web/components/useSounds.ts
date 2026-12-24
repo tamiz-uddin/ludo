@@ -2,7 +2,7 @@ import { boardOf } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import { useEffect } from 'react';
 import { useSettings } from '../lib/settings.ts';
-import { captureSound, play, stopClip, unlockSound } from '../lib/sound.ts';
+import { captureSound, moveSound, play, rollSound, stopClip, unlockSound } from '../lib/sound.ts';
 import { useGame } from '../lib/store.ts';
 
 /** Sounds for results. The die and tokens make their own while they move. */
@@ -18,6 +18,13 @@ export function useSounds() {
     const stop = useGame.subscribe((state, before) => {
       const { game } = state;
       if (!game || !before.game) return;
+      const rolled = state.pending;
+      if (rolled?.kind === 'roll' && rolled.landed && before.pending?.id === rolled.id) {
+        const isNews = before.pending.kind === 'roll' && !before.pending.landed;
+        const sound = isNews && rollSound(game, rolled.result, Math.random());
+        if (sound) play(sound);
+        return;
+      }
       // With two players this is also the end of the game.
       if (game.ranking.length > 0 && before.game.ranking.length === 0) return play('turban');
       if (game.phase === 'over' && before.game.phase !== 'over') return play('win');
@@ -32,6 +39,8 @@ export function useSounds() {
           return play(sounds.includes('manushPannai') ? 'manushPannai' : 'cry');
         }
         if (pending.move.to === boardOf(game).home) return play('home');
+        const sound = moveSound(game, pending.move);
+        if (sound) play(sound);
       }
       // Online, people look away while others play.
       const myTurn = game.current !== before.game.current && game.current === state.remote?.me;
