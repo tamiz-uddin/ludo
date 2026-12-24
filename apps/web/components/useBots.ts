@@ -1,23 +1,22 @@
 import { useEffect } from 'react';
 import { think } from '../lib/bots.ts';
-import { useGame } from '../lib/store.ts';
+import { botFor, useGame } from '../lib/store.ts';
 
 /** Shortest pause before a bot acts, so its turn can be followed. */
 const PAUSE_MS = 450;
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
 
-/** Plays the turns of any colour a bot controls. Online, the server does this. */
+/** Plays the turns of any colour a bot controls, or is standing in for. Online, the server does this. */
 export function useBots() {
   const game = useGame((s) => s.game);
-  const seats = useGame((s) => s.seats);
+  const level = useGame((s) => s.game && botFor(s, s.game.current));
   const online = useGame((s) => s.remote !== null);
   const idle = useGame((s) => s.pending === null);
 
   useEffect(() => {
     if (online || !game || !idle || game.phase === 'over') return;
-    const seat = seats[game.current] ?? 'person';
-    if (seat === 'person') return;
+    if (!level) return;
 
     let cancelled = false;
     const act = async () => {
@@ -26,12 +25,12 @@ export function useBots() {
         if (!cancelled) useGame.getState().roll('bot');
         return;
       }
-      const [token] = await Promise.all([think(game, seat), pause()]);
+      const [token] = await Promise.all([think(game, level), pause()]);
       if (!cancelled) useGame.getState().move(token, 'bot');
     };
     void act();
     return () => {
       cancelled = true;
     };
-  }, [game, seats, idle, online]);
+  }, [game, level, idle, online]);
 }

@@ -32,6 +32,8 @@ interface Seat {
   bot: Level | null;
   connected: boolean;
   away: boolean;
+  /** They asked for the bot themselves, so only they end it. A dropped connection does not. */
+  handedOver: boolean;
   /** Turns in a row that ran out of time. */
   missed: number;
   lobbyTimer: NodeJS.Timeout | undefined;
@@ -203,6 +205,7 @@ export class Room {
       bot: null,
       connected: true,
       away: false,
+      handedOver: false,
       missed: 0,
       lobbyTimer: undefined,
     });
@@ -230,6 +233,7 @@ export class Room {
       bot: level,
       connected: true,
       away: false,
+      handedOver: false,
       missed: 0,
       lobbyTimer: undefined,
     });
@@ -269,6 +273,7 @@ export class Room {
     for (const seat of this.seats.values()) {
       clearTimeout(seat.lobbyTimer);
       seat.away = false;
+      seat.handedOver = false;
       seat.missed = 0;
     }
     this.game = createGame([...this.seats.keys()], this.rules);
@@ -309,10 +314,22 @@ export class Room {
     }
   }
 
+  /** Let a bot play for someone at once, because they asked. */
+  handOver(color: Color) {
+    if (!this.game || this.game.phase === 'over') throw new RequestError('NOT_ALLOWED');
+    const seat = this.seats.get(color)!;
+    if (seat.handedOver) return;
+    seat.away = true;
+    seat.handedOver = true;
+    if (this.game.current === color) this.schedule();
+    this.changed();
+  }
+
   back(color: Color) {
     const seat = this.seats.get(color)!;
     if (!seat.away) return;
     seat.away = false;
+    seat.handedOver = false;
     seat.missed = 0;
     this.schedule();
     this.changed();
@@ -323,7 +340,7 @@ export class Room {
     if (!seat || seat.bot !== null) return;
     seat.connected = connected;
     if (connected) {
-      seat.away = false;
+      seat.away = seat.handedOver;
       seat.missed = 0;
       clearTimeout(seat.lobbyTimer);
     } else if (!this.game) {

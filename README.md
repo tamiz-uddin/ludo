@@ -77,7 +77,8 @@ they are being played. A private match can be watched only by someone with its l
 many viewers there are, up to 50. Viewers are sent away when the room closes or its host changes the players.
 
 A player has 10 seconds to roll or move before it is done for them, or 5 while offline. After three misses in a row, or
-while they are offline, a bot plays for them until they come back.
+while they are offline, a bot plays for them until they come back. They can also hand their turns to the bot at once from
+the menu. It then plays until they press I'm back, even if their connection drops in between.
 
 To play from other devices on your network, run `pnpm build` and `pnpm start`, then open
 `http://<this computer's address>:3000` on them.

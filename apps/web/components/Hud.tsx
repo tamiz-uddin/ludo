@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE, TEAMS } from '../lib/players.ts';
 import { starFor } from '../lib/stars.ts';
-import { selectCanAct, useGame } from '../lib/store.ts';
+import { botFor, selectCanAct, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Menu } from './Menu.tsx';
 import { useAutoPlay } from './useAutoPlay.ts';
@@ -33,6 +33,7 @@ function PlayerChip({ color }: { color: Color }) {
   const { hex } = PLAYER_STYLE[color];
   const active = game.phase !== 'over' && game.current === color;
   const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
+  const resting = useGame((s) => s.away.includes(color));
   const you = useOnline((s) => s.me === color);
   const genders = useGame((s) => s.genders);
   const deal = useGame((s) => s.deal);
@@ -45,7 +46,7 @@ function PlayerChip({ color }: { color: Color }) {
     side || (seat !== 'person' && LEVEL_LABEL[seat]),
     you && 'You',
     online && !online.connected && 'Offline',
-    online?.connected && online.away && 'Away',
+    (resting || (online?.connected && online.away)) && 'Away',
   ].filter((note) => typeof note === 'string');
   return (
     <li
@@ -247,21 +248,29 @@ function whereIs(progress: number): string {
   return `on step ${progress + 1}`;
 }
 
-/** Problems with the player's own connection or seat. */
-function OnlineBanner() {
+/** Says when a player here is not in control, because of a bot or a lost connection. */
+function ControlBanner() {
   const online = useGame((s) => s.remote !== null);
   const connected = useOnline((s) => s.connected);
   const away = useOnline((s) => s.room?.seats.find((p) => p.color === s.me)?.away ?? false);
   const over = useGame((s) => s.game?.phase === 'over');
-  const back = useOnline((s) => s.back);
-  if (!online || over || (connected && !away)) return null;
+  const resting = useGame((s) => s.away);
+  const names = useGame((s) => s.names);
+  const alone = useGame((s) => selectViewer(s) !== null);
+  if (over || (online ? connected && !away : resting.length === 0)) return null;
+  const forWhom = online || alone ? 'you' : resting.map((color) => names[color]).join(' and ');
+  const canReturn = !online || connected;
+  function back() {
+    if (online) useOnline.getState().back();
+    else for (const color of resting) useGame.getState().setAway(color, false);
+  }
   return (
     <div
       role="alert"
       className="absolute inset-x-3 top-1 z-10 mx-auto flex w-fit animate-unfold items-center gap-4 rounded-xl bg-cream px-4 py-2 font-semibold text-panel shadow-xl"
     >
-      {connected ? 'A bot is playing for you.' : 'Connection lost. Reconnecting.'}
-      {connected && (
+      {canReturn ? `A bot is playing for ${forWhom}.` : 'Connection lost. Reconnecting.'}
+      {canReturn && (
         <button type="button" onClick={back} className="rounded-md bg-panel px-3 py-1.5 text-cream">
           I&apos;m back
         </button>
@@ -321,7 +330,7 @@ const TURN =
 function Controls() {
   const game = useGame((s) => s.game)!;
   const canAct = useGame(selectCanAct);
-  const seat = useGame((s) => (s.game ? s.seats[s.game.current] : undefined));
+  const bot = useGame((s) => s.game && botFor(s, s.game.current));
   const names = useGame((s) => s.names);
   const message = useGame((s) => s.message);
   const roll = useGame((s) => s.roll);
@@ -329,7 +338,7 @@ function Controls() {
 
   const moves = useMemo(() => (canAct ? legalMoves(game) : []), [game, canAct]);
   const canRoll = canAct && game.phase === 'roll';
-  const botTurn = game.phase !== 'over' && seat !== undefined && seat !== 'person';
+  const botTurn = game.phase !== 'over' && bot !== null;
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -428,7 +437,7 @@ export function Hud({ children }: { children: ReactNode }) {
       <div className="relative col-span-2 row-start-3 min-h-0 min-w-0 wide:col-span-1 wide:col-start-2 wide:row-span-2 wide:row-start-1">
         {/* Fade the edges, so the board's shadow and falling pieces do not end at a hard line. */}
         <div className="h-full mask-y-from-96% wide:mask-x-from-97% wide:mask-y-from-100%">{children}</div>
-        <OnlineBanner />
+        <ControlBanner />
         {game.phase === 'over' && <Results />}
       </div>
     </>

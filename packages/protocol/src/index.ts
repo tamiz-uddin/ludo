@@ -85,6 +85,8 @@ export const requests = {
   /** `seq` is the last update the player saw, so late or repeated input is refused. */
   'game:roll': z.strictObject({ seq }),
   'game:move': z.strictObject({ seq, token: z.int().min(0).max(3) }),
+  /** Let a bot play this player's turns from now on. */
+  'game:away': z.strictObject({}),
   /** Take over again from the bot that stepped in. */
   'game:back': z.strictObject({}),
 } as const;

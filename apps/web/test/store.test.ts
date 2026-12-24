@@ -145,6 +145,21 @@ describe('bots', () => {
     expect(selectCanAct(store())).toBe(true);
   });
 
+  it('stands in for a person who asks, until they are back', () => {
+    store().start({ red: 'person', yellow: 'person' }, names, {});
+    store().setAway('red', true);
+    expect(selectCanAct(store())).toBe(false);
+    loadDice(1);
+    store().roll();
+    expect(store().pending).toBeNull();
+    store().roll('bot');
+    finishAnimation();
+    expect(store().game!.current).toBe('yellow');
+    expect(selectCanAct(store())).toBe(true);
+    store().setAway('red', false);
+    expect(store().away).toEqual([]);
+  });
+
   it('keeps the same seats for a rematch', () => {
     store().start({ red: 'person', blue: 'hard' }, names, {});
     store().rematch();

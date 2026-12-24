@@ -1,3 +1,4 @@
+import type { Level } from '@ludo/ai';
 import { COLORS, HOME, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
 import type { Color, GameEvent, GameState, Move, Result, Rules } from '@ludo/engine';
 import type { GameUpdate } from '@ludo/protocol';
@@ -65,6 +66,8 @@ interface GameStore {
   game: GameState | null;
   names: Names;
   seats: Seats;
+  /** People on this device whose turns a bot is playing for now. Online, the room says who. */
+  away: readonly Color[];
   genders: Genders;
   /** Picks which photos this game uses, so they vary from game to game. */
   deal: number;
@@ -77,6 +80,8 @@ interface GameStore {
   start: (seats: Seats, names: Names, rules: Partial<Rules>, genders?: Genders) => void;
   rematch: () => void;
   leave: () => void;
+  /** Let a bot play for a person on this device, or give them back control. */
+  setAway: (color: Color, away: boolean) => void;
   /** Carry on with a local game saved earlier. */
   restore: (saved: SavedGame) => void;
   /** Ignored unless it is that kind of player's turn, so people cannot play for bots. */
@@ -121,14 +126,23 @@ export function describe(events: readonly GameEvent[], names: Names, teams = fal
 
 let nextId = 1;
 
-function isTurnOf(actor: Actor, game: GameState, seats: Seats): boolean {
-  return ((seats[game.current] ?? 'person') === 'person') === (actor === 'person');
+type Players = Pick<GameStore, 'seats' | 'away'>;
+
+/** The bot playing this colour on this device, or null if a person is. */
+export function botFor({ seats, away }: Players, color: Color): Level | null {
+  const seat = seats[color] ?? 'person';
+  if (seat !== 'person') return seat;
+  return away.includes(color) ? 'medium' : null;
+}
+
+function isTurnOf(actor: Actor, game: GameState, players: Players): boolean {
+  return (botFor(players, game.current) === null) === (actor === 'person');
 }
 
 /** Whether a person on this device can act now. */
-export function selectCanAct({ game, pending, seats, remote }: GameStore): boolean {
+export function selectCanAct({ game, pending, seats, away, remote }: GameStore): boolean {
   if (game === null || pending !== null || game.phase === 'over') return false;
-  if (!remote) return isTurnOf('person', game, seats);
+  if (!remote) return isTurnOf('person', game, { seats, away });
   return (
     game.current === remote.me &&
     remote.inControl &&
@@ -179,6 +193,7 @@ export const useGame = create<GameStore>((set, get) => ({
   game: null,
   names: DEFAULT_NAMES,
   seats: {},
+  away: [],
   genders: DEFAULT_GENDERS,
   deal: 0,
   remote: null,
@@ -190,6 +205,7 @@ export const useGame = create<GameStore>((set, get) => ({
     set({
       game: createGame(Object.keys(seats) as Color[], rules),
       seats,
+      away: [],
       names,
       genders,
       deal: newDeal(),
@@ -204,6 +220,7 @@ export const useGame = create<GameStore>((set, get) => ({
     if (!game) return;
     set({
       game: createGame(game.players, game.rules),
+      away: [],
       deal: newDeal(),
       pending: null,
       face: 1,
@@ -211,7 +228,10 @@ export const useGame = create<GameStore>((set, get) => ({
     });
   },
 
-  leave: () => set({ game: null, remote: null, pending: null, message: '' }),
+  setAway: (color, away) =>
+    set((s) => ({ away: [...s.away.filter((c) => c !== color), ...(away ? [color] : [])] })),
+
+  leave: () => set({ game: null, away: [], remote: null, pending: null, message: '' }),
 
   restore: ({ game: saved, names, seats, genders = DEFAULT_GENDERS, deal = 0 }) => {
     // A game saved by an older version may lack newer fields.
@@ -221,6 +241,7 @@ export const useGame = create<GameStore>((set, get) => ({
       game,
       names,
       seats,
+      away: [],
       genders,
       deal,
       remote: null,
@@ -231,13 +252,13 @@ export const useGame = create<GameStore>((set, get) => ({
   },
 
   roll: (by = 'person') => {
-    const { game, pending, seats, remote } = get();
+    const { game, pending, seats, away, remote } = get();
     if (!game || pending || game.phase !== 'roll') return;
     if (remote) {
       if (by === 'person' && selectCanAct(get())) ask(remote.request.roll(remote.seq));
       return;
     }
-    if (!isTurnOf(by, game, seats)) return;
+    if (!isTurnOf(by, game, { seats, away })) return;
     const value = rollDie(game);
     set({
       pending: { id: nextId++, kind: 'roll', value, landed: false, result: applyRoll(game, value) },
@@ -246,7 +267,7 @@ export const useGame = create<GameStore>((set, get) => ({
   },
 
   move: (token, by = 'person') => {
-    const { game, pending, seats, remote } = get();
+    const { game, pending, seats, away, remote } = get();
     if (!game || pending) return;
     const move = legalMoves(game).find((m) => m.token === token);
     if (!move) return;
@@ -254,7 +275,7 @@ export const useGame = create<GameStore>((set, get) => ({
       if (by === 'person' && selectCanAct(get())) ask(remote.request.move(remote.seq, token));
       return;
     }
-    if (!isTurnOf(by, game, seats)) return;
+    if (!isTurnOf(by, game, { seats, away })) return;
     set({
       pending: { id: nextId++, kind: 'move', move, result: applyMove(game, token) },
       message: '',

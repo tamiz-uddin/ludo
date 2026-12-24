@@ -6,6 +6,7 @@ import { CODE_LENGTH, randomName } from '@ludo/protocol';
 import type { Gender } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { saveName, savedName } from '../lib/name.ts';
 import { useOnline } from '../lib/online.ts';
 import { Expander } from './Expander.tsx';
 import { GenderField } from './GenderField.tsx';
@@ -22,8 +23,8 @@ export function OnlineForm({ invite }: { invite: string }) {
   const quick = useOnline((s) => s.quick);
   const watch = useOnline((s) => s.watch);
   const [name, setName] = useState('');
-  // After the first render, because the server cannot know which name will be picked.
-  useEffect(() => setName((typed) => typed || randomName()), []);
+  // After the first render, because the server knows neither the saved name nor the random one.
+  useEffect(() => setName((typed) => typed || savedName() || randomName()), []);
   const [gender, setGender] = useState<Gender>('man');
   const [code, setCode] = useState(invite);
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
@@ -46,7 +47,10 @@ export function OnlineForm({ invite }: { invite: string }) {
           maxLength={16}
           autoComplete="off"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            saveName(e.target.value);
+          }}
           onFocus={(e) => e.target.select()}
         />
         <span className="mt-1.5 block text-sm text-muted">

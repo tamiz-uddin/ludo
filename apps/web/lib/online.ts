@@ -77,6 +77,8 @@ interface OnlineStore {
   takeSeat: (color: Color) => void;
   start: () => void;
   toLobby: () => void;
+  /** Let a bot play this player's turns until `back`. */
+  handOver: () => void;
   back: () => void;
 }
 
@@ -347,5 +349,6 @@ export const useOnline = create<OnlineStore>(() => ({
   takeSeat: (color) => void command('room:seat', { color }),
   start: () => void command('room:start', {}),
   toLobby: () => void command('room:lobby', {}),
+  handOver: () => void command('game:away', {}),
   back: () => void command('game:back', {}),
 }));

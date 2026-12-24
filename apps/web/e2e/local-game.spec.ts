@@ -203,6 +203,34 @@ test('animated turns run by keyboard, and leaving returns to setup', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('remembers the name a player typed', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Name for Red').fill('Asha');
+  await page.getByLabel('Yellow player').selectOption('person');
+  await page.getByLabel('Name for Yellow').fill('Guest');
+  await page.reload();
+  await expect(page.getByLabel('Name for Red')).toHaveValue('Asha');
+  await page.getByRole('button', { name: 'Online' }).click();
+  await expect(page.getByLabel('Your name')).toHaveValue('Asha');
+  await page.getByLabel('Your name').fill('Bela');
+  await page.reload();
+  await expect(page.getByLabel('Name for Red')).toHaveValue('Bela');
+});
+
+test('a bot can take over from the menu, and give the turns back', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Let a bot play for me' }).click();
+  await expect(page.getByText('A bot is playing for you.')).toBeVisible();
+  // Well before the ten seconds a slow player gets.
+  await expect(page.locator('header li').nth(1)).toHaveAttribute('aria-current', 'true', {
+    timeout: 8_000,
+  });
+  await page.getByRole('button', { name: "I'm back" }).click();
+  await expect(page.getByText('A bot is playing for you.')).toBeHidden();
+});
+
 test('needs at least two players', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Yellow player').selectOption('none');

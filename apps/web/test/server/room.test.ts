@@ -289,6 +289,23 @@ describe('play', () => {
     expect(seat('red')!.away).toBe(false);
   });
 
+  it('hands over to a bot at once when asked, until the player says they are back', () => {
+    const { room, seat, updates } = setup();
+    refused('NOT_ALLOWED', () => room.handOver('red'));
+    room.start('red');
+    room.handOver('red');
+    expect(room.view().turnMs).toBeNull();
+    expect(seat('red')!.away).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(updates).toHaveLength(1);
+    // A dropped connection does not take the turns back.
+    room.setConnected('red', false);
+    room.setConnected('red', true);
+    expect(seat('red')!.away).toBe(true);
+    room.back('red');
+    expect(seat('red')!.away).toBe(false);
+  });
+
   it('gives an offline player less time, and restores the clock without extending it', () => {
     const { room, seat, updates } = setup();
     room.start('red');

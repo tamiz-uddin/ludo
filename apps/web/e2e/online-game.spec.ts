@@ -130,6 +130,13 @@ test('the host fills a seat with a bot, and a guest who leaves is replaced', asy
   await expect(guest.page.getByText('Hard bot')).toBeVisible();
   await host.page.getByRole('button', { name: 'Start game' }).click();
 
+  await host.page.getByRole('button', { name: 'Menu' }).click();
+  await host.page.getByRole('button', { name: 'Let a bot play for me' }).click();
+  await expect(host.page.getByText('A bot is playing for you.')).toBeVisible();
+  await expect(guest.page.locator('header')).toContainText('Away');
+  await host.page.getByRole('button', { name: "I'm back" }).click();
+  await expect(guest.page.locator('header')).not.toContainText('Away');
+
   await guest.page.getByRole('button', { name: 'Menu' }).click();
   await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
   await guest.page.getByRole('button', { name: 'Leave for good' }).click();

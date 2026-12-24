@@ -230,6 +230,11 @@ export function attachGameServer(http: HttpServer, config: Config) {
       room.play(color, seq, { kind: 'move', token });
       return null;
     });
+    handle('game:away', () => {
+      const { room, color } = current();
+      room.handOver(color);
+      return null;
+    });
     handle('game:back', () => {
       const { room, color } = current();
       room.back(color);

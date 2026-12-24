@@ -6,6 +6,7 @@ import type { Color, Rules } from '@ludo/engine';
 import { GENDERS, randomName } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { saveName, savedName } from '../lib/name.ts';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
 import type { Genders, Names, Seat, Seats } from '../lib/players.ts';
 import { DEFAULT_GENDERS, useGame } from '../lib/store.ts';
@@ -26,13 +27,14 @@ export function SetupForm() {
   });
   const [names, setNames] = useState<Names>({ red: '', green: '', yellow: '', blue: '' });
   const [genders, setGenders] = useState<Genders>(DEFAULT_GENDERS);
-  // After the first render, because the server cannot know which names will be picked.
+  // After the first render, because the server knows neither the saved name nor the random ones.
   useEffect(() => {
-    const random: string[] = [];
-    for (let i = 0; i < COLORS.length; i++) random.push(randomName(random));
+    // The first seat is the owner's until they change it.
+    const fresh = [savedName() || randomName()];
+    while (fresh.length < COLORS.length) fresh.push(randomName(fresh));
     setNames((typed) => {
       const filled = { ...typed };
-      COLORS.forEach((color, i) => (filled[color] ||= random[i]!));
+      COLORS.forEach((color, i) => (filled[color] ||= fresh[i]!));
       return filled;
     });
   }, []);
@@ -46,6 +48,7 @@ export function SetupForm() {
 
   const colors = COLORS.filter((c) => seats[c] !== 'none');
   const ready = colors.length >= 2;
+  const owner = colors.find((c) => seats[c] === 'person');
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -105,7 +108,11 @@ export function SetupForm() {
                     maxLength={16}
                     autoComplete="off"
                     value={names[color]}
-                    onChange={(e) => setNames({ ...names, [color]: e.target.value })}
+                    onChange={(e) => {
+                      setNames({ ...names, [color]: e.target.value });
+                      // Guests share the device, so only the first person's name is kept.
+                      if (color === owner) saveName(e.target.value);
+                    }}
                     onFocus={(e) => e.target.select()}
                     className="field w-0 min-w-0 flex-1 animate-fade px-3 py-2.5 placeholder:text-muted"
                   />

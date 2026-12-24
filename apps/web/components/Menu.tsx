@@ -1,5 +1,6 @@
 'use client';
 
+import { COLORS } from '@ludo/engine';
 import { useEffect, useRef, useState } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { GRAPHICS, changeSettings, useSettings } from '../lib/settings.ts';
@@ -43,6 +44,42 @@ function Leave() {
       </button>
     </div>
   );
+}
+
+/** Hands turns to a bot at once. The banner over the board has the button to take them back. */
+function HandOver({ onDone }: { onDone: () => void }) {
+  const online = useGame((s) => s.remote !== null);
+  const over = useGame((s) => s.game?.phase === 'over');
+  const seats = useGame((s) => s.seats);
+  const names = useGame((s) => s.names);
+  const resting = useGame((s) => s.away);
+  const me = useOnline((s) => s.me);
+  const connected = useOnline((s) => s.connected);
+  const awayOnline = useOnline((s) => s.room?.seats.find((p) => p.color === s.me)?.away ?? false);
+
+  if (over) return null;
+  const people = online
+    ? me !== null && !awayOnline
+      ? [me]
+      : []
+    : COLORS.filter((color) => seats[color] === 'person');
+  return people
+    .filter((color) => !resting.includes(color))
+    .map((color) => (
+      <button
+        key={color}
+        type="button"
+        disabled={online && !connected}
+        className="key-quiet w-full px-3 py-2.5"
+        onClick={() => {
+          if (online) useOnline.getState().handOver();
+          else useGame.getState().setAway(color, true);
+          onDone();
+        }}
+      >
+        Let a bot play for {people.length === 1 ? 'me' : names[color]}
+      </button>
+    ));
 }
 
 /** Settings and the way out, tucked away to leave room for the board. */
@@ -110,6 +147,7 @@ export function Menu() {
               ))}
             </select>
           </label>
+          <HandOver onDone={() => setOpen(false)} />
           <Leave />
         </div>
       )}
