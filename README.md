@@ -10,8 +10,9 @@ A 3D Ludo game for the browser, for two to four people or bots on one device, or
   players Hard uses that network too, and looks less far ahead.
 - `packages/protocol`: the messages between app and server, checked with Zod.
 - `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness. Its lively dice
-  (`src/dice.ts`) make sixes and captures likelier depending on the game. They treat every player alike, and a switch in
-  the setup turns them off for even dice.
+  (`src/dice.ts`) lean with the game. A six is likelier with tokens in the yard, after a long wait or after few sixes. A
+  number that captures comes up about 30% of the time instead of 17%, and more for whoever is behind or has lost tokens.
+  They treat every player alike, and a switch in the setup turns them off for even dice.
 
 ## Commands
 
