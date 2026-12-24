@@ -210,6 +210,19 @@ test('animated turns run by keyboard, and leaving returns to setup', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('Space rolls the dice, except on a button', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Name for Red').fill('Red');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.getByRole('status')).toContainText('Red to roll');
+  await page.getByRole('button', { name: 'Menu' }).press('Space');
+  await expect(page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Red to roll');
+  await page.locator('canvas').click({ position: { x: 5, y: 5 } }); // Closes the menu.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status')).toContainText(/Red rolled [1-6]/, { timeout: 20_000 });
+});
+
 test('remembers what a player chose for themselves', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Name for Red').fill('Asha');

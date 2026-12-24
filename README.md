@@ -42,7 +42,7 @@ The expert has separate weights for team games and for the board for six. To tra
 
 The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
 
-In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard, `R` rolls and `1` to `4`
+In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard, `Space` or `R` rolls and `1` to `4`
 move a token, or `Tab` shows the same choices as buttons. When only one token can move,
 it moves by itself. Drag the board to turn it, pull it up or down from
 the top or bottom to tilt it, and pinch or scroll to zoom. Three seconds after you let go, it turns back and zooms out. The menu has sound and graphics settings.

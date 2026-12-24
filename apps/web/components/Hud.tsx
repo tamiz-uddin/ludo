@@ -410,6 +410,11 @@ function Controls() {
     function onKey(event: KeyboardEvent) {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key.toLowerCase() === 'r') roll();
+      // On a button or in a field, Space already does something.
+      if (event.key === ' ' && !(event.target as Element).closest?.('button, a, input, select, textarea')) {
+        event.preventDefault(); // It would scroll the page.
+        roll();
+      }
       if (/^[1-4]$/.test(event.key)) move(Number(event.key) - 1);
     }
     window.addEventListener('keydown', onKey);
