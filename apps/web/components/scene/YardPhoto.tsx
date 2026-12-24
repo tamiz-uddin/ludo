@@ -98,7 +98,8 @@ export function YardPhoto({ color }: { color: Color }) {
         <planeGeometry args={[PHOTO_SIZE, PHOTO_SIZE]} />
         <meshLambertMaterial />
       </mesh>
-      <mesh ref={top} position-z={0.008} visible={false} receiveShadow>
+      {/* First of the see-through things, or it would cover the rings and ripples behind its centre. */}
+      <mesh ref={top} position-z={0.008} renderOrder={-1} visible={false} receiveShadow>
         <planeGeometry args={[PHOTO_SIZE, PHOTO_SIZE]} />
         <meshLambertMaterial transparent />
       </mesh>
