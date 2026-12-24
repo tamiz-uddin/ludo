@@ -3,7 +3,7 @@ import type { Color, GameState } from '@ludo/engine';
 
 /**
  * Board geometry on a 15 x 15 grid of unit squares centred on the origin.
- * Only red's quarter is written out. The rest is that quarter turned clockwise.
+ * Only the top left quarter is written out. The rest is that quarter turned clockwise.
  */
 export type Point = readonly [x: number, z: number];
 
@@ -20,28 +20,12 @@ function rotate([x, z]: Point, quarterTurns: number): Point {
   return point;
 }
 
-const turns = (color: Color) => COLORS.indexOf(color);
-
-const RED_QUARTER: readonly Point[] = [
+const FIRST_QUARTER: readonly Point[] = [
   ...[-6, -5, -4, -3, -2].map((x): Point => [x, -1]),
   ...[-2, -3, -4, -5, -6, -7].map((z): Point => [-1, z]),
   [0, -7],
   [1, -7],
 ];
-
-/** Centre of each shared square, by ring index. */
-export const RING: readonly Point[] = Array.from({ length: RING_SIZE }, (_, i) =>
-  rotate(RED_QUARTER[i % 13]!, Math.floor(i / 13)),
-);
-
-export function homeColumn(color: Color): Point[] {
-  return [-6, -5, -4, -3, -2].map((x) => rotate([x, 0], turns(color)));
-}
-
-/** The middle of a yard, where the die rests on that colour's turn. */
-export function yardCentre(color: Color): Point {
-  return rotate([-4.5, -4.5], turns(color));
-}
 
 /** Near the corners, which leaves the middle clear for the die. */
 const YARD_OFFSET = 1.95;
@@ -61,50 +45,92 @@ const HOME_SPOTS: readonly Point[] = [
 ];
 const HOME_SCALE = 0.7;
 
-/** Where a token stands at a given progress, ignoring any others on the square. */
-export function spot(color: Color, token: number, progress: number): Point {
-  if (progress === YARD) {
-    const [x, z] = rotate(YARD_SPOTS[token]!, turns(color));
-    return [x, z > yardCentre(color)[1] ? z - NAME_ROOM : z];
-  }
-  if (progress === HOME) return rotate(HOME_SPOTS[token]!, turns(color));
-  const square = ringIndex(color, progress);
-  if (square !== null) return RING[square]!;
-  return homeColumn(color)[progress - LAST_RING_PROGRESS - 1]!;
+export interface BoardLayout {
+  /** Centre of each shared square, by ring index. */
+  readonly ring: readonly Point[];
+  /** Quarter turns clockwise from the top left corner to a colour's yard. */
+  turns(color: Color): number;
+  homeColumn(color: Color): Point[];
+  /** The middle of a yard, where the die rests on that colour's turn. */
+  yardCentre(color: Color): Point;
+  /** Where a token stands at a given progress, ignoring any others on the square. */
+  spot(color: Color, token: number, progress: number): Point;
+  /** The squares a move passes through, ending at its destination. */
+  route(color: Color, token: number, from: number, to: number): Point[];
+  /** Where every token stands, with tokens that share a square shrunk to fit side by side. */
+  placements(state: GameState): Record<Color, Placement[]>;
 }
 
-/** The squares a move passes through, ending at its destination. */
-export function route(color: Color, token: number, from: number, to: number): Point[] {
-  return Array.from({ length: to - from }, (_, i) => spot(color, token, from + i + 1));
+/** Quarter turns from the top left corner to the bottom left one. */
+const BOTTOM_LEFT = 3;
+
+function createLayout(near: Color): BoardLayout {
+  const turns = (color: Color) =>
+    (COLORS.indexOf(color) - COLORS.indexOf(near) + BOTTOM_LEFT + COLORS.length) % COLORS.length;
+
+  // The ring starts at red, and each colour has the 13 squares from its own start.
+  const ring = Array.from({ length: RING_SIZE }, (_, i) =>
+    rotate(FIRST_QUARTER[i % 13]!, turns(COLORS[Math.floor(i / 13)]!)),
+  );
+
+  const homeColumn = (color: Color) =>
+    [-6, -5, -4, -3, -2].map((x) => rotate([x, 0], turns(color)));
+
+  const yardCentre = (color: Color) => rotate([-4.5, -4.5], turns(color));
+
+  function spot(color: Color, token: number, progress: number): Point {
+    if (progress === YARD) {
+      const [x, z] = rotate(YARD_SPOTS[token]!, turns(color));
+      return [x, z > yardCentre(color)[1] ? z - NAME_ROOM : z];
+    }
+    if (progress === HOME) return rotate(HOME_SPOTS[token]!, turns(color));
+    const square = ringIndex(color, progress);
+    if (square !== null) return ring[square]!;
+    return homeColumn(color)[progress - LAST_RING_PROGRESS - 1]!;
+  }
+
+  const route = (color: Color, token: number, from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => spot(color, token, from + i + 1));
+
+  function placements(state: GameState): Record<Color, Placement[]> {
+    const result: Record<Color, Placement[]> = { red: [], green: [], yellow: [], blue: [] };
+    const shared = new Map<string, { color: Color; token: number }[]>();
+
+    for (const color of state.players) {
+      state.tokens[color].forEach((progress, token) => {
+        const [x, z] = spot(color, token, progress);
+        result[color][token] = { x, z, scale: progress === HOME ? HOME_SCALE : 1 };
+        if (progress === YARD || progress === HOME) return;
+        const key = `${x},${z}`;
+        shared.set(key, [...(shared.get(key) ?? []), { color, token }]);
+      });
+    }
+
+    for (const group of shared.values()) {
+      if (group.length === 1) continue;
+      const side = Math.ceil(Math.sqrt(group.length));
+      const rows = Math.ceil(group.length / side);
+      group.forEach(({ color, token }, i) => {
+        const at = result[color][token]!;
+        result[color][token] = {
+          x: at.x + ((i % side) - (side - 1) / 2) * (0.9 / side),
+          z: at.z + (Math.floor(i / side) - (rows - 1) / 2) * (0.9 / side),
+          scale: 1.3 / side,
+        };
+      });
+    }
+    return result;
+  }
+
+  return { ring, turns, homeColumn, yardCentre, spot, route, placements };
 }
 
-/** Where every token stands, with tokens that share a square shrunk to fit side by side. */
-export function placements(state: GameState): Record<Color, Placement[]> {
-  const result: Record<Color, Placement[]> = { red: [], green: [], yellow: [], blue: [] };
-  const shared = new Map<string, { color: Color; token: number }[]>();
+const layouts = Object.fromEntries(COLORS.map((color) => [color, createLayout(color)])) as Record<
+  Color,
+  BoardLayout
+>;
 
-  for (const color of state.players) {
-    state.tokens[color].forEach((progress, token) => {
-      const [x, z] = spot(color, token, progress);
-      result[color][token] = { x, z, scale: progress === HOME ? HOME_SCALE : 1 };
-      if (progress === YARD || progress === HOME) return;
-      const key = `${x},${z}`;
-      shared.set(key, [...(shared.get(key) ?? []), { color, token }]);
-    });
-  }
-
-  for (const group of shared.values()) {
-    if (group.length === 1) continue;
-    const side = Math.ceil(Math.sqrt(group.length));
-    const rows = Math.ceil(group.length / side);
-    group.forEach(({ color, token }, i) => {
-      const at = result[color][token]!;
-      result[color][token] = {
-        x: at.x + ((i % side) - (side - 1) / 2) * (0.9 / side),
-        z: at.z + (Math.floor(i / side) - (rows - 1) / 2) * (0.9 / side),
-        scale: 1.3 / side,
-      };
-    });
-  }
-  return result;
+/** The board turned so that this colour's yard is in the bottom left corner. */
+export function layoutFor(near: Color): BoardLayout {
+  return layouts[near];
 }

@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { CanvasTexture, ExtrudeGeometry, Path, SRGBColorSpace, Shape, ShapeGeometry } from 'three';
 import type { BufferGeometry } from 'three';
 import { selectLow, useSettings } from '../../lib/settings.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { PICTURE_SIZE, paintBoard } from './boardPicture.ts';
 import { tableShadow, wood } from './textures.ts';
 
@@ -48,14 +49,15 @@ function inlayShape(): BufferGeometry {
 /** The printed board in a walnut frame with a brass inlay. The print is one flat picture. */
 export const Board = memo(function Board() {
   const low = useSettings(selectLow);
+  const layout = useGame(selectLayout);
   const frame = useMemo(frameShape, []);
   const inlay = useMemo(inlayShape, []);
   const picture = useMemo(() => {
-    const texture = new CanvasTexture(paintBoard(low ? 1024 : 2048));
+    const texture = new CanvasTexture(paintBoard(low ? 1024 : 2048, layout));
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = low ? 2 : 8;
     return texture;
-  }, [low]);
+  }, [low, layout]);
 
   useEffect(() => () => picture.dispose(), [picture]);
 

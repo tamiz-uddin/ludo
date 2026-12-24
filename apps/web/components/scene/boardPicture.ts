@@ -1,7 +1,6 @@
 import { COLORS, LAST_RING_PROGRESS, SAFE_SQUARES } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
-import { RING, homeColumn, spot, yardCentre } from '../../lib/layout.ts';
-import type { Point } from '../../lib/layout.ts';
+import type { BoardLayout, Point } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 
 /** Width of the printed area, in board squares. */
@@ -73,8 +72,8 @@ function pale(hex: string): string {
   return `color-mix(in srgb, ${hex} 24%, ${CARD})`;
 }
 
-function paintPath(ctx: Context) {
-  RING.forEach((at, i) => {
+function paintPath(ctx: Context, { ring, spot, homeColumn }: BoardLayout) {
+  ring.forEach((at, i) => {
     // Each colour prints the 13 squares nearest its yard, from one before its start.
     const { hex } = PLAYER_STYLE[COLORS[Math.floor((i + 1) / 13) % 4]!];
     square(ctx, at, 1, CARD, 0.04);
@@ -104,9 +103,9 @@ function paintPath(ctx: Context) {
   }
 }
 
-function paintHome(ctx: Context) {
-  COLORS.forEach((color, i) => {
-    mark(ctx, [0, 0], (i * Math.PI) / 2, PLAYER_STYLE[color].hex, () => {
+function paintHome(ctx: Context, { turns }: BoardLayout) {
+  COLORS.forEach((color) => {
+    mark(ctx, [0, 0], (turns(color) * Math.PI) / 2, PLAYER_STYLE[color].hex, () => {
       ctx.moveTo(-1.5, -1.5);
       ctx.lineTo(0, 0);
       ctx.lineTo(-1.5, 1.5);
@@ -125,8 +124,7 @@ function paintHome(ctx: Context) {
   ctx.strokeRect(-1.5, -1.5, 3, 3);
 }
 
-function paintYard(ctx: Context, color: Color) {
-  const centre = yardCentre(color);
+function paintYard(ctx: Context, color: Color, centre: Point) {
   const { hex } = PLAYER_STYLE[color];
   square(ctx, centre, 6, hex, 0.04);
   square(ctx, centre, PHOTO_SIZE + 0.2, CARD);
@@ -134,7 +132,7 @@ function paintYard(ctx: Context, color: Color) {
 }
 
 /** Paint the board like a printed card one. `YardPhoto` lays the photos on top. */
-export function paintBoard(pixels: number): HTMLCanvasElement {
+export function paintBoard(pixels: number, layout: BoardLayout): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = pixels;
   const ctx = canvas.getContext('2d')!;
@@ -145,8 +143,8 @@ export function paintBoard(pixels: number): HTMLCanvasElement {
   ctx.strokeStyle = PLAYER_STYLE.red.hex;
   ctx.lineWidth = 0.07;
   ctx.strokeRect(-7.64, -7.64, 15.28, 15.28);
-  paintPath(ctx);
-  paintHome(ctx);
-  for (const color of COLORS) paintYard(ctx, color);
+  paintPath(ctx, layout);
+  paintHome(ctx, layout);
+  for (const color of COLORS) paintYard(ctx, color, layout.yardCentre(color));
   return canvas;
 }

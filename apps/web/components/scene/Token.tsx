@@ -4,12 +4,11 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { MathUtils, Vector3 } from 'three';
 import type { Group, Mesh } from 'three';
-import { route } from '../../lib/layout.ts';
 import type { Placement } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 import { selectLow, useSettings } from '../../lib/settings.ts';
 import { play } from '../../lib/sound.ts';
-import { useGame } from '../../lib/store.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { Glossy } from './Glossy.tsx';
 import { Halo } from './Halo.tsx';
@@ -89,7 +88,8 @@ export function Token({ color, token, placement, movable }: TokenProps) {
       invalidate();
     }
 
-    const { pending, settle } = useGame.getState();
+    const state = useGame.getState();
+    const { pending, settle } = state;
     if (pending?.kind === 'move' && pending.move.color === color && pending.move.token === token) {
       if (hop.current.id !== pending.id) {
         hop.current = { id: pending.id, time: 0, step: 0, start: position.clone().setY(TOP) };
@@ -98,7 +98,7 @@ export function Token({ color, token, placement, movable }: TokenProps) {
       }
       hop.current.time += delta;
 
-      const stops = route(color, token, pending.move.from, pending.move.to);
+      const stops = selectLayout(state).route(color, token, pending.move.from, pending.move.to);
       const progress = seconds === 0 ? stops.length : hop.current.time / seconds;
       const step = Math.min(Math.floor(progress), stops.length - 1);
       const t = Math.min(progress - step, 1);

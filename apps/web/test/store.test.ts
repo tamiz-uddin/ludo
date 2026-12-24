@@ -1,8 +1,9 @@
+import type { Color } from '@ludo/engine';
 import { applyMove, applyRoll, createGame, dieChances } from '@ludo/engine';
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
-import { DEFAULT_GENDERS, selectCanAct, selectOnlyMove, useGame } from '../lib/store.ts';
+import { DEFAULT_GENDERS, selectCanAct, selectOnlyMove, useGame, selectLayout } from '../lib/store.ts';
 
 const names = { red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
 const store = () => useGame.getState();
@@ -264,5 +265,31 @@ describe('restore', () => {
     const game = { ...createGame(['red', 'yellow']), phase: 'move' as const, die: 6 };
     useGame.getState().restore({ game, names: useGame.getState().names, seats: {} });
     expect(useGame.getState()).toMatchObject({ game, face: 6, pending: null, remote: null });
+  });
+});
+
+describe('whose yard is nearest', () => {
+  const corner = (color: Color) => selectLayout(useGame.getState()).yardCentre(color);
+
+  it('is the first person on this device, whatever their colour', () => {
+    useGame.setState({ remote: null, seats: { red: 'hard', green: 'person', yellow: 'person' } });
+    expect(corner('green')).toEqual([-4.5, 4.5]);
+    useGame.setState({ seats: { red: 'hard', blue: 'easy' } });
+    expect(corner('red')).toEqual([-4.5, -4.5]);
+  });
+
+  it('is the player online, and nobody for viewers', () => {
+    const remote = {
+      seq: 0,
+      queue: [],
+      asking: false,
+      inControl: true,
+      request: { roll: async () => {}, move: async () => {} },
+    };
+    const seats = { red: 'person', yellow: 'person' } as const;
+    useGame.setState({ seats, remote: { ...remote, me: 'yellow' } });
+    expect(corner('yellow')).toEqual([-4.5, 4.5]);
+    useGame.setState({ remote: { ...remote, me: null } });
+    expect(corner('red')).toEqual([-4.5, -4.5]);
   });
 });

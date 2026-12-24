@@ -1,10 +1,9 @@
 import type { Color } from '@ludo/engine';
 import { useEffect, useMemo } from 'react';
 import { CanvasTexture, ExtrudeGeometry, SRGBColorSpace, Shape } from 'three';
-import { yardCentre } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 import { selectLow, useSettings } from '../../lib/settings.ts';
-import { useGame } from '../../lib/store.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 
 /** Sizes are in board squares. */
@@ -147,7 +146,7 @@ export function NamePlate({ color }: { color: Color }) {
   useEffect(() => () => texture.dispose(), [texture]);
   useEffect(() => () => plate.dispose(), [plate]);
 
-  const [x, z] = yardCentre(color);
+  const [x, z] = useGame(selectLayout).yardCentre(color);
   return (
     <group position={[x, TOP, z + OFFSET]}>
       <mesh geometry={plate} castShadow receiveShadow>

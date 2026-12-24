@@ -1,8 +1,10 @@
-import { HOME, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
+import { COLORS, HOME, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
 import type { Color, GameEvent, GameState, Move, Result, Rules } from '@ludo/engine';
 import type { GameUpdate } from '@ludo/protocol';
 import { create } from 'zustand';
 import { rollDie } from './dice.ts';
+import { layoutFor } from './layout.ts';
+import type { BoardLayout } from './layout.ts';
 import { PLAYER_STYLE } from './players.ts';
 import type { Genders, Names, Seats } from './players.ts';
 import type { SavedGame } from './saved.ts';
@@ -132,6 +134,16 @@ export function selectCanAct({ game, pending, seats, remote }: GameStore): boole
     !remote.asking &&
     remote.queue.length === 0
   );
+}
+
+/**
+ * The board as this device shows it: the player's own yard in the bottom left corner. When several
+ * people share a device it is the first one's, because turning the board every turn would be
+ * dizzying. Viewers have no yard, so they see it with red at the top left.
+ */
+export function selectLayout({ seats, remote }: GameStore): BoardLayout {
+  const near = remote ? remote.me : COLORS.find((color) => seats[color] === 'person');
+  return layoutFor(near ?? 'blue');
 }
 
 /** The one token a person here can move, or null if there is a choice to make. */

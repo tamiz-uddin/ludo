@@ -3,10 +3,9 @@ import { useRef } from 'react';
 import { CircleGeometry, MathUtils, Quaternion, Vector3 } from 'three';
 import type { BufferGeometry, Mesh } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { yardCentre } from '../../lib/layout.ts';
 import { reportFps } from '../../lib/settings.ts';
 import { play } from '../../lib/sound.ts';
-import { useGame } from '../../lib/store.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { Glossy } from './Glossy.tsx';
 import { emit } from './events.ts';
@@ -74,13 +73,14 @@ export function Die() {
 
   useFrame((_, frameDelta) => {
     const delta = Math.min(frameDelta, MAX_DELTA);
-    const { game, pending, face, land, settle } = useGame.getState();
+    const state = useGame.getState();
+    const { game, pending, face, land, settle } = state;
     if (!game) return;
     const { position, quaternion } = mesh.current!;
     const { roll, hold } = timing();
 
     // Keep travelling to the current player's yard even if they roll before it arrives.
-    const [x, z] = yardCentre(game.current);
+    const [x, z] = selectLayout(state).yardCentre(game.current);
     position.x = roll === 0 ? x : MathUtils.damp(position.x, x, 8, delta);
     position.z = roll === 0 ? z : MathUtils.damp(position.z, z, 8, delta);
 

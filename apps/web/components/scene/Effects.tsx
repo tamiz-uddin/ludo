@@ -4,10 +4,9 @@ import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { Color, Object3D, Vector3 } from 'three';
 import type { Group, InstancedMesh, Mesh, MeshBasicMaterial } from 'three';
-import { spot, yardCentre } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 import { selectLow, useSettings } from '../../lib/settings.ts';
-import { useGame } from '../../lib/store.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { emit, onEffect } from './events.ts';
 import type { Effect } from './events.ts';
@@ -71,6 +70,7 @@ function useGameEffects() {
     () =>
       useGame.subscribe((state, before) => {
         const { game, pending } = state;
+        const { spot, yardCentre } = selectLayout(state);
         if (!game || !before.game) return;
         if (pending?.kind === 'roll' && pending.landed && pending.value === 6) {
           const wasLanded = before.pending?.kind === 'roll' && before.pending.landed;

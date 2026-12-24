@@ -27,7 +27,7 @@ const ORDER: Record<Color, number> = { red: 0, yellow: 1, green: 2, blue: 3 };
 
 /**
  * The photo in a player's yard. Men see actresses and women see actors. `deal` varies the choice
- * from game to game. After the last region, each capture brings up another photo from it.
+ * from game to game. After the last region they start again at the first, with another photo.
  */
 export function starFor(color: Color, gender: Gender, captures: number, deal: number): Photo {
   const shown: Gender = gender === 'man' ? 'woman' : 'man';
@@ -36,7 +36,7 @@ export function starFor(color: Color, gender: Gender, captures: number, deal: nu
     PHOTOS.filter((photo) => photo.region === region && photo.gender === shown),
   ).filter((photos) => photos.length > 0);
   if (stages.length === 0) return PHOTOS[ORDER[color] % PHOTOS.length]!;
-  const stage = Math.min(captures, stages.length - 1);
-  const photos = stages[stage]!;
-  return photos[(ORDER[color] + deal + captures - stage) % photos.length]!;
+  const photos = stages[captures % stages.length]!;
+  const round = Math.floor(captures / stages.length);
+  return photos[(ORDER[color] + deal + round) % photos.length]!;
 }

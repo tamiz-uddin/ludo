@@ -2,8 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useRef } from 'react';
 import { MathUtils } from 'three';
 import type { Mesh } from 'three';
-import { yardCentre } from '../../lib/layout.ts';
-import { useGame } from '../../lib/store.ts';
+import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { MAX_DELTA, timing } from './motion.ts';
 import { yardGlow } from './textures.ts';
@@ -18,11 +17,12 @@ export function TurnGlow() {
   const invalidate = useThree((s) => s.invalidate);
 
   useFrame((_, frameDelta) => {
-    const { game } = useGame.getState();
+    const state = useGame.getState();
+    const { game } = state;
     if (!game || !mesh.current) return;
     const { position } = mesh.current;
     mesh.current.visible = game.phase !== 'over';
-    const [x, z] = yardCentre(game.current);
+    const [x, z] = selectLayout(state).yardCentre(game.current);
     const near = Math.hypot(x - position.x, z - position.z) < 0.005;
     if (!placed.current || near || timing().hop === 0) {
       position.x = x;

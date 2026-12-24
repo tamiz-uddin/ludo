@@ -1,19 +1,21 @@
 import { COLORS, HOME, ringIndex } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
-import { RING, placements, route, spot, yardCentre } from '../lib/layout.ts';
+import { layoutFor } from '../lib/layout.ts';
 import type { Point } from '../lib/layout.ts';
 import { createGame } from '@ludo/engine';
 
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-describe('board layout', () => {
-  it('has 52 different squares inside the grid', () => {
-    expect(new Set(RING.map(String)).size).toBe(52);
-    for (const [x, z] of RING) expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(7);
+describe.each(COLORS)('board layout seen by %s', (near) => {
+  const { ring, route, spot, yardCentre } = layoutFor(near);
+
+  it('puts their own yard at the bottom left', () => {
+    expect(yardCentre(near)).toEqual([-4.5, 4.5]);
   });
 
-  it('places standard start squares', () => {
-    expect(COLORS.map((c) => spot(c, 0, 0))).toEqual([[-6, -1], [1, -6], [6, 1], [-1, 6]]);
+  it('has 52 different squares inside the grid', () => {
+    expect(new Set(ring.map(String)).size).toBe(52);
+    for (const [x, z] of ring) expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(7);
   });
 
   it.each(COLORS)('gives %s an unbroken path from start to the home column end', (color) => {
@@ -30,7 +32,7 @@ describe('board layout', () => {
 
   it('agrees with the engine on shared squares', () => {
     for (const color of COLORS) {
-      for (let p = 0; p <= 50; p++) expect(spot(color, 0, p)).toEqual(RING[ringIndex(color, p)!]);
+      for (let p = 0; p <= 50; p++) expect(spot(color, 0, p)).toEqual(ring[ringIndex(color, p)!]);
     }
   });
 
@@ -67,7 +69,16 @@ describe('board layout', () => {
   });
 });
 
+describe('board layout', () => {
+  it('has red at the top left for blue and for viewers', () => {
+    const { spot } = layoutFor('blue');
+    expect(COLORS.map((c) => spot(c, 0, 0))).toEqual([[-6, -1], [1, -6], [6, 1], [-1, 6]]);
+  });
+});
+
 describe('placements', () => {
+  const { placements, ring } = layoutFor('blue');
+
   it('separates tokens that share a square', () => {
     const game = createGame(['red', 'yellow']);
     // Ring 8 is a star that both colours can occupy.
@@ -79,7 +90,7 @@ describe('placements', () => {
     expect(new Set(together.map((p) => `${p.x},${p.z}`)).size).toBe(3);
     for (const p of together) {
       expect(p.scale).toBeLessThan(1);
-      expect(distance([p.x, p.z], RING[8]!)).toBeLessThan(0.5);
+      expect(distance([p.x, p.z], ring[8]!)).toBeLessThan(0.5);
     }
     expect(placed.red[2]!.scale).toBe(1);
   });

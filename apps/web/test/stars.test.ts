@@ -39,17 +39,23 @@ describe('starFor', () => {
     for (const gender of ['man', 'woman'] as const) {
       const regions = REGIONS.map((_, captures) => starFor('red', gender, captures, 0).region);
       expect(regions).toEqual([...REGIONS]);
-      expect(starFor('red', gender, 50, 0).region).toBe('Korea');
     }
   });
 
-  it('keeps changing the photo after the last region', () => {
-    expect(starFor('red', 'man', 7, 0).file).not.toBe(starFor('red', 'man', 6, 0).file);
+  it('starts again in Bangladesh after Korea, and repeats no photo for four rounds', () => {
+    for (const gender of ['man', 'woman'] as const) {
+      const photos = Array.from({ length: 25 }, (_, captures) => starFor('red', gender, captures, 0));
+      expect(photos.map((p) => p.region)).toEqual(
+        photos.map((_, captures) => REGIONS[captures % REGIONS.length]),
+      );
+      expect(new Set(photos.slice(0, 24).map((p) => p.file)).size).toBe(24);
+      expect(photos[24]).toBe(photos[0]);
+    }
   });
 
   it('gives four players at the same step four different photos', () => {
     for (const gender of ['man', 'woman'] as const) {
-      for (let captures = 0; captures < 8; captures++) {
+      for (let captures = 0; captures < 14; captures++) {
         for (let deal = 0; deal < 6; deal++) {
           const files = COLORS.map((color) => starFor(color, gender, captures, deal).file);
           expect(new Set(files).size).toBe(4);

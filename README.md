@@ -43,10 +43,13 @@ get no animations at all.
 
 A local game survives a refresh, but not closing the tab.
 
+Every player sees the board with their own yard at the bottom left and all the pictures upright. On a shared device it
+is the first person's yard, and viewers see red at the top left.
+
 ## Board photos
 
 Men see actresses in their yard and women see actors. Everyone starts in Bangladesh, and each capture moves that player
-to the next region: India, Tamil, Hollywood, Russia, then Korea. `apps/web/lib/photos.ts` lists the pictures, which are in
+to the next region: India, Tamil, Hollywood, Russia, Korea, then Bangladesh again with another photo. `apps/web/lib/photos.ts` lists the pictures, which are in
 `apps/web/public/board`. To add one, put a square picture about 640 pixels wide there and add a line with its region and
 who it shows. Give the author and licence of any photo you did not take, and `/credits` will show them.
 

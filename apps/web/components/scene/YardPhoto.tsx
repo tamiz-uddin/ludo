@@ -3,10 +3,9 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { MathUtils, SRGBColorSpace, TextureLoader } from 'three';
 import type { Mesh, MeshLambertMaterial, Texture } from 'three';
-import { yardCentre } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
 import { starFor } from '../../lib/stars.ts';
-import { DEFAULT_GENDERS, useGame } from '../../lib/store.ts';
+import { DEFAULT_GENDERS, selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { PHOTO_SIZE } from './boardPicture.ts';
 import { emit } from './events.ts';
@@ -60,7 +59,7 @@ export function YardPhoto({ color }: { color: Color }) {
       top.current.visible = true;
       age.current = replacing && timing().hop > 0 ? 0 : FADE_SECONDS;
       if (replacing) {
-        const at = yardCentre(color);
+        const at = selectLayout(useGame.getState()).yardCentre(color);
         const hexes = ['#ffd978', '#fff4d0', PLAYER_STYLE[color].hex];
         emit({ kind: 'burst', at, hexes, count: 40, power: 3 });
         emit({ kind: 'ripple', at, hex: '#ffd978', size: 5 });
@@ -92,7 +91,7 @@ export function YardPhoto({ color }: { color: Color }) {
     old.current.visible = t < 1;
   });
 
-  const [x, z] = yardCentre(color);
+  const [x, z] = useGame(selectLayout).yardCentre(color);
   return (
     <group position={[x, TOP, z]} rotation-x={-Math.PI / 2}>
       <mesh ref={old} position-z={0.004} visible={false} receiveShadow>

@@ -5,9 +5,8 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Group, Vector3 } from 'three';
 import { FOV } from '../../lib/camera.ts';
-import { placements, yardCentre } from '../../lib/layout.ts';
 import { selectLow, useSettings } from '../../lib/settings.ts';
-import { selectCanAct, useGame } from '../../lib/store.ts';
+import { selectCanAct, selectLayout, useGame } from '../../lib/store.ts';
 import { DIE_REACH, tappedToken } from '../../lib/taps.ts';
 import { Board, TOP } from './Board.tsx';
 import { BoardCamera } from './BoardCamera.tsx';
@@ -31,7 +30,8 @@ function WakeOnChange() {
 function Pieces() {
   const game = useGame((s) => s.game);
   const canAct = useGame(selectCanAct);
-  const places = useMemo(() => (game ? placements(game) : null), [game]);
+  const layout = useGame(selectLayout);
+  const places = useMemo(() => (game ? layout.placements(game) : null), [game, layout]);
   const movable = useMemo(
     () => new Set(game && canAct ? legalMoves(game).map((m) => m.token) : []),
     [game, canAct],
@@ -51,7 +51,7 @@ function Pieces() {
   const actionAt = ({ x, z }: Vector3): (() => void) | null => {
     const { roll, move } = useGame.getState();
     if (canRoll) {
-      const [dx, dz] = yardCentre(game.current);
+      const [dx, dz] = layout.yardCentre(game.current);
       return Math.hypot(x - dx, z - dz) <= DIE_REACH ? () => roll() : null;
     }
     const token = tappedToken([x, z], places[game.current], movable);
@@ -75,7 +75,7 @@ function Pieces() {
       >
         <planeGeometry args={[17, 17]} />
       </mesh>
-      {canRoll && <Halo color={game.current} at={yardCentre(game.current)} size={1.55} />}
+      {canRoll && <Halo color={game.current} at={layout.yardCentre(game.current)} size={1.55} />}
       {game.players.map((color) => (
         <NamePlate key={color} color={color} />
       ))}
