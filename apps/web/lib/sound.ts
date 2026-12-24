@@ -4,6 +4,8 @@ import { useSettings } from './settings.ts';
 const CLIPS = {
   cry: { url: '/sounds/cry.mp3', skip: 0.2 },
   manushPannai: { url: '/sounds/manush-pannai.mp3', skip: 0 },
+  /** For the first player to bring every token home. */
+  turban: { url: '/sounds/turban.mp3', skip: 0 },
 };
 type Clip = keyof typeof CLIPS;
 
@@ -21,7 +23,7 @@ export function captureSound(times: number): Clip {
 let context: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
 const recordings = new Map<Clip, AudioBuffer>();
-let playing: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+let playing: { clip: Clip; source: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 /** Browsers only allow sound after a tap or key press, so call this from one. */
 export function unlockSound() {
@@ -52,10 +54,12 @@ export function stopClip() {
   source.stop(context.currentTime + 0.2);
 }
 
-function playClip(ctx: AudioContext, clip: Clip) {
-  stopClip();
+/** Play a recording in place of any other. Returns false if it cannot be played now. */
+function playClip(ctx: AudioContext, clip: Clip): boolean {
   const buffer = recordings.get(clip);
-  if (!buffer) return tone(ctx, 520, 110, { length: 0.35, volume: 0.2 }, 'sawtooth');
+  // The first finish happens once a game, so captures do not cut its song short.
+  if (!buffer || playing?.clip === 'turban') return false;
+  stopClip();
   const gain = ctx.createGain();
   gain.gain.value = 0.7;
   gain.connect(ctx.destination);
@@ -63,7 +67,11 @@ function playClip(ctx: AudioContext, clip: Clip) {
   source.buffer = buffer;
   source.connect(gain);
   source.start(0, CLIPS[clip].skip);
-  playing = { source, gain };
+  playing = { clip, source, gain };
+  source.onended = () => {
+    if (playing?.source === source) playing = null;
+  };
+  return true;
 }
 
 interface Shape {
@@ -133,10 +141,15 @@ export function play(sound: Sound) {
       break;
     case 'cry':
     case 'manushPannai':
-      playClip(ctx, sound);
+      if (!playClip(ctx, sound)) {
+        tone(ctx, 520, 110, { length: 0.35, volume: 0.2 }, 'sawtooth');
+      }
       break;
     case 'home':
       tune([523, 659, 784], 0.09, 0.2);
+      break;
+    case 'turban':
+      if (!playClip(ctx, sound)) play('win');
       break;
     case 'win':
       stopClip();

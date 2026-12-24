@@ -18,6 +18,8 @@ export function useSounds() {
     const stop = useGame.subscribe((state, before) => {
       const { game } = state;
       if (!game || !before.game) return;
+      // With two players this is also the end of the game.
+      if (game.ranking.length > 0 && before.game.ranking.length === 0) return play('turban');
       if (game.phase === 'over' && before.game.phase !== 'over') return play('win');
       const { pending } = before;
       if (pending?.kind === 'move' && game === pending.result.state) {
