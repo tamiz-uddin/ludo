@@ -2,8 +2,9 @@
 
 import { YARD, boardOf, legalMoves, moverOf, partnerOf } from '@ludo/engine';
 import type { Board, Color } from '@ludo/engine';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { isBlocked } from '../lib/chat.ts';
 import { useOnline } from '../lib/online.ts';
 import { LEVEL_LABEL, PLAYER_STYLE, TEAMS } from '../lib/players.ts';
 import { starFor } from '../lib/stars.ts';
@@ -40,9 +41,9 @@ function PlayerChip({ color, crowded }: { color: Color; crowded: boolean }) {
   const online = useOnline((s) => s.room?.seats.find((p) => p.color === color));
   const resting = useGame((s) => s.away.includes(color));
   const you = useOnline((s) => s.me === color);
-  const genders = useGame((s) => s.genders);
+  const photoPrefs = useGame((s) => s.photoPrefs);
   const deal = useGame((s) => s.deal);
-  const { file, region } = starFor(color, genders[color], game.captures[color], deal);
+  const { file, region } = starFor(color, photoPrefs[color], game.captures[color], deal);
   const viewer = useGame(selectViewer);
   const home = game.tokens[color].filter((p) => p === boardOf(game).home).length;
   const needed = game.rules.tokensToFinish;
@@ -118,7 +119,7 @@ function PlayerChip({ color, crowded }: { color: Color; crowded: boolean }) {
           ))}
         </span>
       </span>
-      <ChatBubble color={color} />
+      {!isBlocked(name) && <ChatBubble color={color} />}
     </li>
   );
 }
@@ -145,12 +146,54 @@ function Trophy() {
   );
 }
 
+
+/**
+ * Keeps Tab inside a dialog that covers the board. Escape never dismisses
+ * these dialogs (the game is over, or paused for everyone); it moves focus
+ * to the safest action instead, when there is one.
+ */
+function useDialogTrap<T extends HTMLElement>(escapeFocusSelector?: string) {
+  const box = useRef<T>(null);
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const root = box.current;
+      if (!root) return;
+      if (event.key === 'Escape' && escapeFocusSelector) {
+        root.querySelector<HTMLElement>(escapeFocusSelector)?.focus();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [
+        ...root.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable.at(-1)!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (!root.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [escapeFocusSelector]);
+  return box;
+}
+
 function Results() {
   const { ranking, captures, rules } = useGame((s) => s.game)!;
-  const genders = useGame((s) => s.genders);
+  const photoPrefs = useGame((s) => s.photoPrefs);
   const deal = useGame((s) => s.deal);
   const photo = (color: Color) =>
-    `/board/${starFor(color, genders[color], captures[color], deal).file}`;
+    `/board/${starFor(color, photoPrefs[color], captures[color], deal).file}`;
   /** How many players share each place. */
   const share = rules.teams ? 2 : 1;
   const winners = ranking.slice(0, share);
@@ -164,10 +207,15 @@ function Results() {
   const mySeat = useOnline((s) => s.room?.seats.find((p) => p.color === s.me));
   const board = useOnline((s) => s.room?.board ?? 4);
   const busy = useOnline((s) => s.busy);
-  const primary = 'key flex-1 py-3';
-  const secondary = 'key-quiet flex-1 py-3';
+  const primary = 'key min-h-11 flex-1 py-3';
+  const secondary = 'key-quiet min-h-11 flex-1 py-3';
+  // Escape focuses the main next step; it cannot close the results.
+  const box = useDialogTrap<HTMLElement>('[data-results-primary]');
   return (
     <section
+      ref={box}
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="results-title"
       className="fixed inset-0 z-30 grid animate-fade place-items-center overflow-y-auto bg-[#081a19]/70 p-5 [animation-delay:700ms]"
     >
@@ -187,7 +235,8 @@ function Results() {
                 width={144}
                 height={144}
                 draggable={false}
-                className={`absolute inset-y-0 aspect-square h-full w-auto rounded-full object-cover shadow-[0_0_0_4px_#e0b45f,0_0_0_7px_#0b2523,0_14px_30px_-8px_rgb(0_0_0/0.8)] ${i === 0 ? 'left-0' : 'right-0'}`}
+                onError={(event) => (event.currentTarget.style.visibility = 'hidden')}
+                className={`absolute inset-y-0 aspect-square bg-brass/30 h-full w-auto rounded-full object-cover shadow-[0_0_0_4px_#e0b45f,0_0_0_7px_#0b2523,0_14px_30px_-8px_rgb(0_0_0/0.8)] ${i === 0 ? 'left-0' : 'right-0'}`}
               />
             ))}
             <span className="absolute -right-3 -bottom-2 size-15 animate-deal drop-shadow-lg [animation-delay:1150ms] short:size-12">
@@ -220,10 +269,10 @@ function Results() {
               </li>
             ))}
           </ol>
-          <Statistics className="mt-2 w-full py-2 text-sm text-muted underline underline-offset-4 hover:text-cream">
+          <Statistics className="mt-2 min-h-11 w-full py-2 text-sm text-muted underline underline-offset-4 hover:text-cream">
             Match statistics
           </Statistics>
-          <ChatButton className="key-quiet mt-1 w-full py-2.5" />
+          <ChatButton className="key-quiet mt-1 min-h-11 w-full py-2.5" />
           {isOnline && !isPublic && !isHost && (
             <p className="mt-2 text-muted">Waiting for the host to play again.</p>
           )}
@@ -232,15 +281,16 @@ function Results() {
               <button
                 type="button"
                 autoFocus
+                data-results-primary
                 disabled={busy}
-                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.gender, { board, teams: rules.teams })}
+                onClick={() => mySeat && void online.quick(mySeat.name, mySeat.photos, { board, teams: rules.teams })}
                 className={primary}
               >
                 New match
               </button>
             )}
             {isOnline && (isPublic || !isHost) ? (
-              <button type="button" onClick={online.leave} className={secondary}>
+              <button type="button" data-results-primary onClick={online.leave} className={secondary}>
                 {watching ? 'Stop watching' : 'Leave room'}
               </button>
             ) : (
@@ -248,6 +298,7 @@ function Results() {
                 <button
                   type="button"
                   autoFocus
+                  data-results-primary
                   onClick={isOnline ? online.start : local.rematch}
                   className={primary}
                 >
@@ -276,11 +327,19 @@ function Paused() {
   const isHost = useOnline((s) => s.room?.host === s.me);
   const host = useOnline((s) => s.room?.seats.find((p) => p.color === s.room?.host)?.name);
   const seconds = useSecondsLeft(until);
+  // Escape focuses Resume for the host; guests cannot dismiss a pause.
+  const box = useDialogTrap<HTMLDivElement>('[data-paused-resume]');
   if (seconds === null) return null;
   const left = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   return (
     <div className="absolute inset-0 z-10 grid animate-fade place-items-center bg-[radial-gradient(closest-side,rgb(8_26_25/0.8)_55%,transparent)] p-4">
-      <div className="surface w-full max-w-72 animate-pop rounded-2xl p-5 text-center short:p-3">
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Game paused"
+        className="surface w-full max-w-72 animate-pop rounded-2xl p-5 text-center short:p-3"
+      >
         <div role="status">
           <h2 className="text-2xl font-black">Game paused</h2>
           <p className="mt-1 text-muted">
@@ -292,9 +351,10 @@ function Paused() {
           <button
             type="button"
             autoFocus
+            data-paused-resume
             disabled={!connected}
             onClick={() => useOnline.getState().setPaused(false)}
-            className="key mt-4 w-full py-3 short:mt-2 short:py-2"
+            className="key mt-4 min-h-11 w-full py-3 short:mt-2 short:py-2"
           >
             Resume
           </button>
@@ -333,7 +393,7 @@ function ControlBanner() {
     >
       {canReturn ? `A bot is playing for ${forWhom}.` : 'Connection lost. Reconnecting.'}
       {canReturn && (
-        <button type="button" onClick={back} className="rounded-md bg-panel px-3 py-1.5 text-cream">
+        <button type="button" onClick={back} className="min-h-11 rounded-md bg-panel px-3 py-1.5 text-cream">
           I&apos;m back
         </button>
       )}
@@ -409,9 +469,19 @@ function Controls() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      // Typing, choosing, pressing a focused control, or using a dialog must
+      // never roll or move: R, 1-4 and Space belong to that control then.
+      const target = event.target as Element | null;
+      if (
+        target?.closest?.(
+          'input, select, textarea, button, a, [contenteditable="true"], dialog, [role="dialog"]',
+        ) ||
+        document.querySelector('dialog[open]')
+      ) {
+        return;
+      }
       if (event.key.toLowerCase() === 'r') roll();
-      // On a button or in a field, Space already does something.
-      if (event.key === ' ' && !(event.target as Element).closest?.('button, a, input, select, textarea')) {
+      if (event.key === ' ') {
         event.preventDefault(); // It would scroll the page.
         roll();
       }
@@ -454,6 +524,11 @@ function Controls() {
         className={game.phase === 'over' ? 'sr-only' : `${TURN} ${quiet ? (paused ? 'opacity-0' : 'not-wide:opacity-0') : ''}`}
       >
         {showTime && <Countdown seconds={seconds} hex={PLAYER_STYLE[game.current].hex} />}
+        {game.rules.livelyDice && game.phase !== 'over' && (
+          <span className="shrink-0 rounded-full bg-brass/20 px-2 py-1 text-xs font-semibold text-brass">
+            Lively dice
+          </span>
+        )}
         <p role="status" className="min-w-0 leading-snug">
           <span key={`${message}${prompt}${hint}`} className="block animate-rise">
             {[message, prompt].filter(Boolean).join(' ')}{' '}

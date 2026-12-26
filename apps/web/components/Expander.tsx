@@ -13,7 +13,7 @@ export function Expander({
 }) {
   return (
     <details className="group field rounded-xl">
-      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-3 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-3 [&::-webkit-details-marker]:hidden">
         <span className="font-semibold">{title}</span>
         <span className="min-w-0 flex-1 truncate text-right text-sm text-muted">{summary}</span>
         <svg

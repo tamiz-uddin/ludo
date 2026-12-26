@@ -62,6 +62,7 @@ export class Network {
   constructor(weights: Float32Array, size: BoardSize = 4) {
     const shape = SHAPES[size];
     if (weights.length !== shape.sections[5]) throw new Error('These weights do not fit the network');
+    if (!weights.every(Number.isFinite)) throw new Error('These weights are not all finite');
     this.weights = weights;
     this.#shape = shape;
     const { colors } = shape.board;

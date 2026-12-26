@@ -2,7 +2,7 @@
 
 import { BOARDS } from '@ludo/engine';
 import type { BoardSize, Color } from '@ludo/engine';
-import type { Gender } from '@ludo/protocol';
+import type { PhotoPreference } from '@ludo/protocol';
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { starFor } from '../lib/stars.ts';
@@ -11,7 +11,7 @@ import { BoardPreview } from './BoardPreview.tsx';
 /** The game being set up: its board, and who is in each seat that is taken. */
 export interface Table {
   size: BoardSize;
-  genders: Partial<Record<Color, Gender>>;
+  photoPrefs: Partial<Record<Color, PhotoPreference>>;
 }
 
 const PAUSE_MS = 4500;
@@ -61,15 +61,15 @@ function Die({ roll }: { roll: number }) {
 
 /** The board on the first screen. It follows the choices in the form, and shows some of the stars. */
 export function HomeBoard({ table }: { table: Table }) {
-  const { size, genders } = table;
+  const { size, photoPrefs } = table;
   const [step, setStep] = useState(0);
   const board = useRef<HTMLDivElement>(null);
-  const taken = BOARDS[size].colors.filter((color) => genders[color]);
+  const taken = BOARDS[size].colors.filter((color) => photoPrefs[color] !== undefined);
 
   /** Yards take turns to move on to their next star, as they would after a capture. */
   const photoOf = (color: Color, at: number) => {
     const turns = Math.floor((at + taken.length - 1 - taken.indexOf(color)) / taken.length);
-    return `/board/${starFor(color, genders[color]!, turns, 0).file}`;
+    return `/board/${starFor(color, photoPrefs[color]!, turns, 0).file}`;
   };
   const photos = Object.fromEntries(taken.map((color) => [color, photoOf(color, step)]));
   const upcoming = taken.length > 0 ? photoOf(taken[step % taken.length]!, step + 1) : null;

@@ -1,6 +1,29 @@
 # Ludo
 
+[![CI](https://github.com/tamiz-uddin/ludo/actions/workflows/ci.yml/badge.svg)](https://github.com/tamiz-uddin/ludo/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A 3D Ludo game for the browser, for two to four people or bots on one device, or up to six online.
+Version 0.1.0. The code is MIT-licensed; photos and sounds have their own licences — see
+[Licensing](#licensing) at the end, including a few files whose origin is still unknown.
+
+## How to play
+
+Roll a six to bring a token out of your yard, race it around the board, and bring all your tokens
+home first. Landing on an opponent sends their token back to their yard; the four start squares and
+four stars are safe. A six, a capture or reaching home grants one more roll, and reaching home needs
+an exact roll. The full rules, including pairs, teams and the board for six, are at the end of this
+file, and the game itself has a "How to play" sheet on the home screen and in the menu.
+
+Tap the dice to roll and tap a ringed token to move it. On a keyboard, `Space` or `R` rolls, `1` to
+`4` move a token, and `Tab` shows the same choices as buttons.
+
+**Lively dice, disclosed:** by default the dice are not even. A six is likelier when you have tokens
+in the yard, have waited a long time for one, or have rolled few sixes; a number that captures comes
+up about 30% of the time instead of 17%, and more for whoever is behind or has lost tokens. The
+boosts treat every player alike, they are shown to players before they join an online game, and no
+single face can ever exceed a 45% chance, however the boosts stack. A switch in the setup turns
+lively dice off for even dice, where every face is exactly one in six.
 
 ## Packages
 
@@ -12,17 +35,30 @@ A 3D Ludo game for the browser, for two to four people or bots on one device, or
 - `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness. Its lively dice
   (`src/dice.ts`) lean with the game. A six is likelier with tokens in the yard, after a long wait or after few sixes. A
   number that captures comes up about 30% of the time instead of 17%, and more for whoever is behind or has lost tokens.
-  They treat every player alike, and a switch in the setup turns them off for even dice.
+  They treat every player alike, no face can exceed a 45% chance however the boosts stack, and a switch in the
+  setup turns them off for even dice. Players are told this before joining; see "How to play" above.
 
 ## Commands
 
-    pnpm install
-    pnpm dev         # http://localhost:3000
-    pnpm test
-    pnpm test:e2e    # plays full games in the installed Google Chrome
+    pnpm install --frozen-lockfile
+    pnpm dev            # http://localhost:3000
+    pnpm test:fast      # everything except the slow suites; what CI runs on pull requests
+    pnpm test:slow      # bot-strength and engine-simulation suites; nightly CI runs these
+    pnpm test           # everything
+    pnpm test:protocol  # just the protocol package
+    pnpm coverage       # full suite with a coverage report (no thresholds yet)
+    pnpm lint           # Biome
+    pnpm format:check   # Biome formatter, config and JSON files only for now
+    pnpm test:e2e       # plays full games in the installed Google Chrome
     pnpm typecheck
     pnpm build
-    pnpm start       # production, after a build
+    pnpm start          # production, after a build
+
+Node.js 22.18 or newer and pnpm are needed; the pnpm version is pinned in `packageManager` in the
+root `package.json`. CI runs lint, format check, typecheck, the fast tests and a build on every push
+and pull request to `main`, plus browser tests in Chromium with WebKit and Firefox smoke tests. A
+nightly workflow runs the full suite with coverage and checks that the Python/JAX copy of the rules
+still agrees with the TypeScript one.
 
 The browser tests draw the 3D board on the graphics card. On a computer without one, run them with `E2E_SOFTWARE=1`, which
 takes about five times as long.
@@ -53,8 +89,7 @@ them there too, and check that both sides agree before training:
 
 The browser tests build into `.next-e2e`, so they do not disturb a server you have running.
 
-In a game, tap the dice to roll and tap a ringed token to move it. On a keyboard, `Space` or `R` rolls and `1` to `4`
-move a token, or `Tab` shows the same choices as buttons. When only one token can move,
+When only one token can move,
 it moves by itself. Drag the board to turn it, pull it up or down from
 the top or bottom to tilt it, and pinch or scroll to zoom. Three seconds after you let go, it turns back and zooms out. The menu has sound and graphics settings.
 Besides the recordings, `apps/web/lib/funny.ts` makes cartoon sounds in code, for sixes, wasted rolls, pairs and chat reactions.
@@ -84,7 +119,9 @@ Browsers keep photos, sounds and icons for 30 days. To replace a picture sooner,
 
 ## Board photos
 
-Men see actresses in their yard and women see actors. Everyone starts in Bangladesh, and each capture moves that player
+Each player chooses whose photos appear in their own yard: actresses, actors, or no photos (a plain
+yard). It is a photo preference only — it asks nothing about the player, and nobody is asked for a
+gender. Everyone starts in Bangladesh, and each capture moves that player
 to another region: India, Pakistan, Tamil, Turkey, Hollywood, Spain, Russia, Norway, Italy, Brazil and Korea, then
 Bangladesh again with another photo. Each game picks its own stars and its own order of regions, the same for everyone in
 the room. `apps/web/lib/photos.ts` lists the pictures, which are in
@@ -123,7 +160,14 @@ been connected for five minutes. In the lobby it is given up after a minute, or 
 
 Players can send messages and reactions, in the lobby and during the game. Viewers see them but cannot write. The last 50
 messages are kept with the room, in memory only, and are never logged. Each connection can send five at once, then one every
-two seconds. Anyone can mute a player on their own device. Nothing filters what people write, also not in quick matches.
+two seconds.
+
+Chat with strangers needs care, and the game says so before you join a quick or open room: anyone
+there can write to you, so do not share personal information. Names and messages pass through a
+profanity filter, which is a safety net, not a guarantee — determined people can write around any
+filter. Anyone can mute a player for the room, block them on their own device so the block outlives
+the room, or report a message. Reports from two different players — or from the room's host alone —
+mute that player in chat for the rest of the room. Message text is never stored or logged.
 
 The host of a room can pause the game from the menu. Nobody can roll or move, bots included, until the host resumes it. The
 player whose turn it is then gets their whole time again. If the host leaves for good, the next host can resume. A pause ends
@@ -137,25 +181,47 @@ expert's neural network estimates the chances, so they are a guide and not exact
 The leaderboard on the first screen ranks online players by wins, over the last seven days or all time. With the same
 wins, whoever played fewer matches is ahead.
 
-- A match counts once two or more people have started it and someone wins. Bots are not listed.
+- A match counts only when it was a real contest: at least two different identified people started
+  it, every human who started it was identified, a winner was still playing for themselves at the
+  end, and at least 20 rolls were made, so a result cannot be arranged in a few moves. Bots are not
+  listed.
 - Leaving early counts as a loss. A win does not count if a bot was playing for that person at the end.
 - There are no accounts. Each browser makes up a secret id and keeps it in local storage, so clearing the browser's data or
-  changing device starts a new entry. Someone determined can use several browsers to win against themselves.
-- The server stores a hash of the id, the last name used, and the time and result of each match. Names are public, are not
-  checked, and stay until you delete them.
+  changing device starts a new entry. Someone determined can use several browsers to win against themselves; the
+  counting rules above make that slower, not impossible.
+- The server stores a hash of the id (an HMAC when `LEADERBOARD_SECRET` is set), the last name used,
+  and the time and result of each match. Names are public and pass through the same filter as chat.
+  "Delete my data" in the leaderboard removes your entry from the server; clearing the browser's
+  data alone does not.
 
-It is one SQLite file, `apps/web/data/ludo.db`, which Git ignores and updates leave alone. Set `DATA_FILE` to keep it
-somewhere else. Include it in your backups, with the `-wal` file next to it.
+It is one SQLite file. Locally it defaults to `apps/web/data/ludo.db`, which Git ignores. In
+production keep it outside the checkout — `ecosystem.config.cjs` uses `/var/lib/ludo/ludo.db` — so
+replacing the project folder when you update cannot lose it. Set `DATA_FILE` to keep it somewhere
+else, and back it up with `deploy/backup-leaderboard.sh` (see below).
 
 To play from other devices on your network, run `pnpm build` and `pnpm start`, then open
 `http://<this computer's address>:3000` on them.
 
-Settings are environment variables, listed in `apps/web/.env.example`.
+Settings are environment variables. `apps/web/.env.example` lists every one with its default:
+`PORT`, `HOST`, `WEB_ORIGINS`, `TRUST_PROXY`, `DATA_FILE`, `LEADERBOARD_SECRET` and
+`NEXT_PUBLIC_SITE_URL`; the game timings `TURN_MS`, `OFFLINE_TURN_MS`, `QUICK_START_MS`,
+`LOBBY_GRACE_MS`, `QUICK_GRACE_MS`, `PAUSE_MS`, `MAX_PAUSES`, `PAUSE_COOLDOWN_MS`, `EMPTY_ROOM_MS`,
+`LOBBY_IDLE_MS`, `MAX_ROOM_MS`, `HOST_TRANSFER_MS` and `DRAIN_MS`; and the limits `MAX_ROOMS`,
+`MAX_CONNECTIONS`, `MAX_VIEWERS_TOTAL`, `CONNECTIONS_PER_IP` and `ENTRIES_PER_MINUTE`. `PACE`,
+`NEXT_DIST_DIR` and `E2E_SOFTWARE` are for tests only. Values are checked at startup: a bad one
+stops the server with a message naming it, instead of being silently ignored.
 
 ## Deploying to a server with PM2
 
 `ecosystem.config.cjs` runs the app with PM2, and `deploy/nginx.conf` puts Nginx in front of it for the domain and HTTPS.
-The server needs Git, Node.js 22.18 or newer, pnpm, PM2 and Nginx. In the project folder:
+The server needs Git, Node.js 22.18 or newer, pnpm, PM2 and Nginx. The leaderboard database lives
+outside the checkout, at `/var/lib/ludo/ludo.db`; create its folder once, owned by the user PM2 runs
+as, and set a stable `LEADERBOARD_SECRET` in `ecosystem.config.cjs` (see `apps/web/.env.example`):
+
+    sudo mkdir -p /var/lib/ludo
+    sudo chown "$USER" /var/lib/ludo
+
+In the project folder:
 
     pnpm install --frozen-lockfile
     pnpm build
@@ -164,7 +230,13 @@ The server needs Git, Node.js 22.18 or newer, pnpm, PM2 and Nginx. In the projec
     pm2 startup      # prints a command to run, so the app returns after a reboot
 
 Then set your domain in a copy of `deploy/nginx.conf`, following the steps at the top of it. It also keeps copies of the
-scripts, photos and sounds, so Nginx can answer for them by itself.
+scripts, photos and sounds, so Nginx can answer for them by itself, sends security headers, and
+keeps game WebSockets open through long quiet turns. HSTS is commented out in it: uncomment it only
+in the HTTPS server block, once HTTPS works.
+
+`GET /healthz` answers `200` with a small JSON body while the server is up, for uptime checks and
+load balancers. It reveals nothing about rooms or players. Point your monitoring at
+`https://your.domain/healthz`.
 
 To update:
 
@@ -173,8 +245,32 @@ To update:
     pnpm build
     pm2 restart ludo
 
-Restarting ends every online game. Run one copy only, never PM2's cluster mode: each copy would have its own rooms, and
-players would not find each other's. `pm2 logs ludo` shows errors.
+On stop or restart the server drains: it stops taking new rooms and waits up to `DRAIN_MS`
+(30 seconds by default) for games to finish before closing. PM2's `kill_timeout` in
+`ecosystem.config.cjs` is longer than that, so PM2 does not kill it mid-drain. A restart still ends
+any game that outlasts the drain. Run one copy only, never PM2's cluster mode: each copy would have
+its own rooms, and players would not find each other's. `pm2 logs ludo` shows errors; install
+`pm2-logrotate` once so the logs do not fill the disk (commands are in `ecosystem.config.cjs`).
+
+### Backing up and restoring the leaderboard
+
+`deploy/backup-leaderboard.sh` takes a consistent copy of the SQLite database while the app runs
+(it uses `sqlite3 .backup` when sqlite3 is installed) and prunes backups older than 14 days:
+
+    deploy/backup-leaderboard.sh                 # /var/lib/ludo/ludo.db -> /var/lib/ludo/backups
+    deploy/backup-leaderboard.sh apps/web/data/ludo.db backups   # a local database
+
+Run it daily from cron, for example `30 3 * * * /path/to/ludo/deploy/backup-leaderboard.sh`, and
+copy the backups off the server — a backup on the same disk only helps with mistakes, not disk loss.
+
+To restore: stop the app (`pm2 stop ludo`), copy the chosen backup over the database file, delete
+any `-wal` and `-shm` files next to it, then start the app again (`pm2 start ludo`):
+
+    cp /var/lib/ludo/backups/ludo-20261226-033000.db /var/lib/ludo/ludo.db
+    rm -f /var/lib/ludo/ludo.db-wal /var/lib/ludo/ludo.db-shm
+
+If a backup was made without sqlite3 and has a matching `-wal` file beside it, restore that file
+alongside the database instead of deleting it.
 
 The app listens only on the server itself, so visitors must come through Nginx. If another proxy such as Cloudflare sits in
 front of Nginx, set up Nginx's `real_ip` module too, or the limits per visitor will count everyone as a few addresses.
@@ -206,3 +302,27 @@ Everyone has two tokens, and the first to bring both home wins, which takes abou
 settings, gives everyone four tokens and takes about two hours.
 
 Each rule that varies between households is a flag in `packages/engine/src/types.ts`.
+
+## Licensing
+
+The code in this repository is licensed under the MIT licence; see `LICENSE`
+(copyright Tamiz Uddin, 2026).
+
+That licence does **not** cover the photos and sounds:
+
+- The named board photos in `apps/web/public/board` are other people's work,
+  mostly under Creative Commons licences (CC BY or CC BY-SA, in several
+  versions). Each photo's author, licence and source page are recorded in
+  `apps/web/lib/photos.ts` and shown on the `/credits` page. Reuse them only
+  under their own licences, with the attribution those licences require.
+- **Unknown origin — TODO for the owner to confirm or replace:** the four
+  generic board photos `red.webp`, `green.webp`, `yellow.webp` and `blue.webp`
+  in `apps/web/public/board`, and the three sound clips `cry.mp3`,
+  `manush-pannai.mp3` and `turban.mp3` in `apps/web/public/sounds`, have no
+  recorded author, source or licence. They are not covered by the MIT licence
+  and should not be reused until their origin is confirmed and recorded, or
+  they are replaced with files of known licence. The cartoon sounds made in
+  code in `apps/web/lib/funny.ts` are part of the code and are MIT-licensed.
+
+Contributors: only add photos or sounds whose author and licence you can
+record. See `CONTRIBUTING.md`.

@@ -63,9 +63,16 @@ export interface GameState {
   readonly consecutiveSixes: number;
   /** Rolls each colour has made since its last six. */
   readonly sinceSix: Readonly<Record<Color, number>>;
-  /** Moves each colour has made that captured. */
+  /**
+   * Moves each colour has made that captured. Counted per move, not per token:
+   * capturing a pair (or more) with one move still counts once here.
+   */
   readonly captures: Readonly<Record<Color, number>>;
-  /** Tokens each colour has had sent back to its yard. */
+  /**
+   * Tokens each colour has had sent back to its yard. Counted per token, unlike
+   * captures, so one move can add 1 to the capturer's captures and 2 or more to
+   * the victim's lost. The two totals are not expected to match.
+   */
   readonly lost: Readonly<Record<Color, number>>;
   readonly rolls: Readonly<Record<Color, number>>;
   readonly sixes: Readonly<Record<Color, number>>;
@@ -101,7 +108,13 @@ export interface Result {
   readonly events: readonly GameEvent[];
 }
 
-export type RuleErrorCode = 'INVALID_PLAYERS' | 'INVALID_DIE' | 'WRONG_PHASE' | 'ILLEGAL_MOVE';
+export type RuleErrorCode =
+  | 'INVALID_PLAYERS'
+  | 'INVALID_RULES'
+  | 'INVALID_STATE'
+  | 'INVALID_DIE'
+  | 'WRONG_PHASE'
+  | 'ILLEGAL_MOVE';
 
 export class RuleError extends Error {
   readonly code: RuleErrorCode;

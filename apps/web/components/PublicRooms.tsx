@@ -46,7 +46,7 @@ function Row({
   );
 }
 
-const BUTTON = 'key-quiet shrink-0 px-4 py-2';
+const BUTTON = 'key-quiet min-h-11 shrink-0 px-4 py-2';
 
 /** Rooms strangers can join and matches they can watch, kept up to date while on screen. */
 export function PublicRooms({
@@ -69,7 +69,7 @@ export function PublicRooms({
         Open rooms and live matches
       </h2>
       {rooms && rooms.open.length + rooms.live.length > 0 ? (
-        <ul className="max-h-96 space-y-2 overflow-y-auto">
+        <ul tabIndex={0} className="max-h-96 space-y-2 overflow-y-auto">
           {rooms.open.map((room) => (
             <Row
               key={room.code}

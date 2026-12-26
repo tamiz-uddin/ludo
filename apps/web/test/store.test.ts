@@ -3,7 +3,13 @@ import { applyMove, applyRoll, createGame, dieChances, perColor } from '@ludo/en
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
-import { DEFAULT_GENDERS, selectCanAct, selectOnlyMove, useGame, selectLayout } from '../lib/store.ts';
+import {
+  DEFAULT_PHOTO_PREFS,
+  selectCanAct,
+  selectLayout,
+  selectOnlyMove,
+  useGame,
+} from '../lib/store.ts';
 
 const names = { ...perColor(() => ''), red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
 const store = () => useGame.getState();
@@ -195,7 +201,7 @@ describe('online play', () => {
       game: createGame(['red', 'yellow']),
       names,
       seats,
-      genders: DEFAULT_GENDERS,
+      photoPrefs: DEFAULT_PHOTO_PREFS,
       deal: 0,
       inControl: true,
       request,
@@ -263,6 +269,51 @@ describe('online play', () => {
     expect(store()).toMatchObject({ pending: null, face: 4 });
   });
 
+  it('applies a same-seq correction instead of ignoring it', () => {
+    join();
+    const corrected = {
+      ...createGame(['red', 'yellow']),
+      tokens: { ...createGame(['red', 'yellow']).tokens, red: [3, -1, -1, -1] },
+    };
+    join('red', { seq: 1, game: corrected });
+    expect(store().game).toEqual(corrected);
+    // An older seq is still stale and changes nothing.
+    join('red', { seq: 0, game: createGame(['red', 'yellow']) });
+    expect(store().game).toEqual(corrected);
+  });
+
+  it('narrates and shows the die when skipping an animation in a hidden tab', () => {
+    join();
+    vi.stubGlobal('document', { hidden: true });
+    const [roll] = serverUpdates({ kind: 'roll', value: 6 });
+    store().receive(roll!);
+    expect(store()).toMatchObject({ pending: null, face: 6, message: 'Ann rolled 6.' });
+    vi.unstubAllGlobals();
+  });
+
+  it('an older request settling late does not unlock a newer one, and rejection unlocks', async () => {
+    let answerFirst!: () => void;
+    let rejectSecond!: (error: Error) => void;
+    const slow = {
+      roll: vi.fn(() => new Promise<void>((resolve) => (answerFirst = resolve))),
+      move: vi.fn(() => new Promise<void>((_, reject) => (rejectSecond = reject))),
+    };
+    join('red', { request: slow });
+    store().roll();
+    expect(store().remote?.asking).toBe(true);
+    const [roll] = serverUpdates({ kind: 'roll', value: 6 });
+    store().receive(roll!);
+    finishAnimation();
+    store().move(0);
+    expect(store().remote?.asking).toBe(true);
+    answerFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store().remote?.asking).toBe(true); // Still waiting on the move.
+    rejectSecond(new Error('refused'));
+    await vi.waitFor(() => expect(store().remote?.asking).toBe(false));
+  });
+
   it('keeps animating when only the seats change, and jumps ahead when behind', () => {
     join();
     const [roll, move] = serverUpdates({ kind: 'roll', value: 6 }, { kind: 'move', token: 1 });
@@ -283,6 +334,17 @@ describe('rollDie', () => {
 });
 
 describe('restore', () => {
+  it('migrates legacy genders to photo preferences', () => {
+    const game = createGame(['red', 'yellow']);
+    useGame.getState().restore({
+      game,
+      names,
+      seats: { red: 'person', yellow: 'person' },
+      genders: { red: 'woman', yellow: 'man' },
+    });
+    expect(useGame.getState().photoPrefs).toMatchObject({ red: 'actors', yellow: 'actresses' });
+  });
+
   it('shows the roll that is waiting to be played', () => {
     const game = { ...createGame(['red', 'yellow']), phase: 'move' as const, die: 6 };
     useGame.getState().restore({ game, names: useGame.getState().names, seats: {} });

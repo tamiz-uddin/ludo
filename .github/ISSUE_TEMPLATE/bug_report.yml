@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in the game, the server or the build is broken
+title: '[bug] '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not include room codes, seat secrets,
+        leaderboard ids or other people's chat messages.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - On this device (local game)
+        - Online game
+        - Quick match
+        - Installed app / offline
+        - Building or deploying
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: e.g. Android phone, Chrome; iPhone, Safari; Windows, Firefox
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots help. For a rules bug, the colours and token positions help most.

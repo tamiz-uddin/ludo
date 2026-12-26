@@ -1,4 +1,5 @@
 import { ANIMATION_MS } from '@ludo/protocol';
+import { reducedMotion } from '../../lib/settings.ts';
 
 /** Seconds each animation takes. All zero when the player prefers reduced motion. */
 export interface Timing {
@@ -15,11 +16,9 @@ const FULL: Timing = {
 };
 const NONE: Timing = { roll: 0, hold: 0, hop: 0 };
 
-let query: MediaQueryList | undefined;
-
 export function timing(): Timing {
-  query ??= window.matchMedia('(prefers-reduced-motion: reduce)');
-  return query.matches ? NONE : FULL;
+  // The player's motion setting wins; 'auto' follows the device. See `reducedMotion`.
+  return reducedMotion() ? NONE : FULL;
 }
 
 /** Longest step an animation takes in one frame, so a stalled tab does not skip it. */

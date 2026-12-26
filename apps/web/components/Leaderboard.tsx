@@ -2,7 +2,7 @@
 
 import type { Leader, Leaders, Period } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
-import { loadLeaders } from '../lib/online.ts';
+import { loadLeaders, useOnline } from '../lib/online.ts';
 import { HomeButton } from './HomeButton.tsx';
 import { Modal } from './Modal.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -33,7 +33,8 @@ function Row({ leader, isMe }: { leader: Leader; isMe: boolean }) {
 }
 
 function Table({ top, me }: Leaders) {
-  const listed = me !== null && me.rank <= top.length;
+  // `me` on a row is the tie-safe identity: ranks alone can be shared.
+  const listed = top.some((leader) => leader.me === true);
   return (
     <table className="w-full tabular-nums">
       <thead className="text-xs text-muted">
@@ -48,8 +49,12 @@ function Table({ top, me }: Leaders) {
         </tr>
       </thead>
       <tbody>
-        {top.map((leader) => (
-          <Row key={leader.rank} leader={leader} isMe={leader.rank === me?.rank} />
+        {top.map((leader, i) => (
+          <Row
+            key={`${leader.rank}-${leader.name}-${leader.wins}-${leader.matches}-${i}`}
+            leader={leader}
+            isMe={leader.me === true}
+          />
         ))}
       </tbody>
       {me && !listed && (
@@ -63,6 +68,8 @@ function Table({ top, me }: Leaders) {
 
 function Panel() {
   const [period, setPeriod] = useState<Period>('week');
+  const [askingDelete, setAskingDelete] = useState(false);
+  const [deleteNote, setDeleteNote] = useState('');
   const [tries, setTries] = useState(0);
   /** Null if they could not be loaded, and undefined while loading. */
   const [leaders, setLeaders] = useState<Leaders | null | undefined>(undefined);
@@ -72,6 +79,7 @@ function Panel() {
     <>
       <Segmented
         label="Matches to count"
+        visibleLabel
         name="period"
         options={PERIOD_OPTIONS}
         value={period}
@@ -87,7 +95,7 @@ function Panel() {
             <p>Can&apos;t reach the game server.</p>
             <button
               type="button"
-              className="key-quiet mt-3 px-4 py-2"
+              className="key-quiet mt-3 min-h-11 px-4 py-2"
               onClick={() => {
                 setLeaders(undefined);
                 setTries(tries + 1);
@@ -106,6 +114,57 @@ function Panel() {
         Counts online matches between two or more people. Everyone can see the name you play with
         here. Leaving early counts as a loss, and a win only counts if you finish it yourself.
       </p>
+      <div className="mt-4 border-t border-line pt-4">
+        {askingDelete ? (
+          <div className="space-y-2">
+            <p className="text-sm">
+              Delete your leaderboard data? Your wins and matches under this device&rsquo;s player
+              identity are removed, and this cannot be undone.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="key min-h-11 px-4 py-2"
+                onClick={() => {
+                  void useOnline
+                    .getState()
+                    .deleteLeaderboard()
+                    .then(() => {
+                      setAskingDelete(false);
+                      setDeleteNote('Your leaderboard data has been deleted.');
+                      setLeaders(undefined);
+                      setTries((t) => t + 1);
+                    })
+                    .catch(() => setDeleteNote('Deleting did not work. Try again.'));
+                }}
+              >
+                Yes, delete my data
+              </button>
+              <button
+                type="button"
+                autoFocus
+                className="key-quiet min-h-11 px-4 py-2"
+                onClick={() => setAskingDelete(false)}
+              >
+                Keep my data
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="key-quiet min-h-11 px-4 py-2"
+            onClick={() => setAskingDelete(true)}
+          >
+            Delete my data
+          </button>
+        )}
+        {deleteNote && (
+          <p role="status" className="mt-2 text-sm text-muted">
+            {deleteNote}
+          </p>
+        )}
+      </div>
     </>
   );
 }

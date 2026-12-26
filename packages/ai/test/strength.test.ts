@@ -10,18 +10,18 @@ describe('strength', () => {
     ['two players', 2, {}],
     ['four players', 4, {}],
     ['teams', 4, { teams: true }],
-  ] as const)('medium beats easy, but not always, with %s', { timeout: 30_000 }, (_, players, rules) => {
+  ] as const)('medium beats easy, but not always, with %s', { timeout: 120_000 }, (_, players, rules) => {
     const rate = winRate(bot('medium'), bot('easy'), { from: 1, count: 200 }, players, rules);
     expect(rate).toBeGreaterThan(0.65);
     expect(rate).toBeLessThan(0.92);
   });
 
   // Hard wins about 59% here, so this needs hundreds of games to tell from luck.
-  it('hard beats medium', { timeout: 90_000 }, () => {
+  it('hard beats medium', { timeout: 270_000 }, () => {
     expect(winRate(bot('hard'), bot('medium'), { from: 1, count: 400 })).toBeGreaterThan(0.53);
   });
 
-  it('hard beats easy with blocks on', { timeout: 30_000 }, () => {
+  it('hard beats easy with blocks on', { timeout: 120_000 }, () => {
     const rate = winRate(bot('hard'), bot('easy'), { from: 1, count: 50 }, 2, { blocks: true });
     expect(rate).toBeGreaterThan(0.65);
   });

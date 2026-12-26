@@ -9,20 +9,35 @@ import { LEVELS, chooseMove } from '../src/index.ts';
 import type { Level } from '../src/index.ts';
 import { seededRandom, winRate } from './play.ts';
 
-const [a = 'hard', b = 'medium', pairs = '200', players = '2', from = '1', depth = '2'] =
-  process.argv.slice(2);
-if (![a, b].every((level) => LEVELS.includes(level as Level)) || !['2', '4', '6', '6long', 'teams'].includes(players)) {
-  throw new Error('Usage: arena <level> <level> [pairs] [2|4|6|6long|teams] [firstSeed] [depth]');
+const args = process.argv.slice(2);
+const [a = 'hard', b = 'medium', pairs = '200', players = '2', from = '1', depth = '2'] = args;
+const usage = 'Usage: arena <level> <level> [pairs] [2|4|6|6long|teams] [firstSeed] [depth]';
+if (
+  args.length > 6 ||
+  ![a, b].every((level) => LEVELS.includes(level as Level)) ||
+  !['2', '4', '6', '6long', 'teams'].includes(players)
+) {
+  throw new Error(usage);
 }
+const whole = (name: string, value: string, least: number) => {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < least) {
+    throw new Error(`${name} must be a whole number of at least ${least}, got "${value}". ${usage}`);
+  }
+  return number;
+};
+const pairCount = whole('pairs', pairs, 1);
+const firstSeed = whole('firstSeed', from, Number.MIN_SAFE_INTEGER);
+const searchDepth = whole('depth', depth, 0);
 
-const random = seededRandom(Number(from));
-const limits = { maxDepth: Number(depth), timeMs: Infinity };
+const random = seededRandom(firstSeed);
+const limits = { maxDepth: searchDepth, timeMs: Infinity };
 const bot = (level: string) => (state: Parameters<typeof chooseMove>[0]) =>
   chooseMove(state, level as Level, { random, limits });
 
 const started = performance.now();
-const count = Number(pairs);
-const rate = winRate(bot(a), bot(b), { from: Number(from), count }, players === '2' ? 2 : players.startsWith('6') ? 6 : 4, {
+const count = pairCount;
+const rate = winRate(bot(a), bot(b), { from: firstSeed, count }, players === '2' ? 2 : players.startsWith('6') ? 6 : 4, {
   teams: players === 'teams',
   ...(players === '6long' ? { tokensToFinish: 4 as const } : {}),
 });

@@ -68,7 +68,7 @@ const settled = (client: Client) =>
   });
 
 const create = (client: Client, name = 'A') =>
-  must(client, 'room:create', { name, gender: 'man', rules: DEFAULT_RULES });
+  must(client, 'room:create', { name, photos: 'actresses', rules: DEFAULT_RULES });
 
 beforeEach(() => {
   clients = [];
@@ -87,10 +87,12 @@ describe('connections', () => {
     expect(await settled(open(null))).toBe('refused');
   });
 
-  it('accepts only listed origins when there is a list', async () => {
+  it('accepts listed origins and always its own address', async () => {
     await boot({ origins: new Set(['https://ludo.test']) });
     expect(await settled(open('https://ludo.test'))).toBe('connected');
-    expect(await settled(open())).toBe('refused');
+    // Same-origin pages keep working even when other origins are listed.
+    expect(await settled(open())).toBe('connected');
+    expect(await settled(open('http://evil.test'))).toBe('refused');
   });
 
   it('limits connections from one address', async () => {
@@ -125,16 +127,16 @@ describe('requests', () => {
     const client = open();
     const bad: [RequestName, unknown][] = [
       ['room:create', null],
-      ['room:create', { name: '   ', gender: 'man', rules: DEFAULT_RULES }],
-      ['room:create', { name: 'x'.repeat(17), gender: 'man', rules: DEFAULT_RULES }],
-      ['room:create', { name: 'a\u202Eb', gender: 'man', rules: DEFAULT_RULES }],
-      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, extra: 1 } }],
-      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, tokensToFinish: 2 } }],
-      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, teams: true }, board: 6 }],
-      ['room:create', { name: 'A', gender: 'man', rules: { ...DEFAULT_RULES, tokensToFinish: 1 }, board: 6 }],
-      ['room:create', { name: 'A', gender: 'man', rules: DEFAULT_RULES, board: 5 }],
-      ['room:quick', { name: 'A', gender: 'man', teams: true, board: 6 }],
-      ['room:join', { code: '../..', name: 'A', gender: 'woman' }],
+      ['room:create', { name: '   ', photos: 'actresses', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'x'.repeat(17), photos: 'actresses', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'a\u202Eb', photos: 'actresses', rules: DEFAULT_RULES }],
+      ['room:create', { name: 'A', photos: 'actresses', rules: { ...DEFAULT_RULES, extra: 1 } }],
+      ['room:create', { name: 'A', photos: 'actresses', rules: { ...DEFAULT_RULES, tokensToFinish: 2 } }],
+      ['room:create', { name: 'A', photos: 'actresses', rules: { ...DEFAULT_RULES, teams: true }, board: 6 }],
+      ['room:create', { name: 'A', photos: 'actresses', rules: { ...DEFAULT_RULES, tokensToFinish: 1 }, board: 6 }],
+      ['room:create', { name: 'A', photos: 'actresses', rules: DEFAULT_RULES, board: 5 }],
+      ['room:quick', { name: 'A', photos: 'actresses', teams: true, board: 6 }],
+      ['room:join', { code: '../..', name: 'A', photos: 'actors' }],
       ['room:resume', { token: { $ne: null } }],
       ['room:peek', { token: 'short' }],
       ['chat:say', { text: ' \u202E ' }],
@@ -151,7 +153,7 @@ describe('requests', () => {
     await boot();
     const client = open();
     expect(await ask(client, 'game:roll', { seq: 0 })).toMatchObject({ error: 'NOT_IN_ROOM' });
-    expect(await ask(client, 'room:join', { code: 'ZZZZZ', name: 'A', gender: 'woman' })).toMatchObject({
+    expect(await ask(client, 'room:join', { code: 'ZZZZZ', name: 'A', photos: 'actors' })).toMatchObject({
       error: 'NOT_FOUND',
     });
     expect(await ask(client, 'room:resume', { token: 'x'.repeat(43) })).toMatchObject({
@@ -163,7 +165,7 @@ describe('requests', () => {
     await boot({ entriesPerMinute: 3 });
     const errors: unknown[] = [];
     for (let i = 0; i < 5; i++) {
-      errors.push(await ask(open(), 'room:join', { code: 'ZZZZZ', name: 'A', gender: 'woman' }));
+      errors.push(await ask(open(), 'room:join', { code: 'ZZZZZ', name: 'A', photos: 'actors' }));
     }
     expect(errors.map((e) => (e as { error: string }).error)).toEqual([
       'NOT_FOUND',
@@ -192,7 +194,7 @@ describe('rooms', () => {
     const seen: RoomView[] = [];
     a.on('room:state', (view) => seen.push(view));
     const first = await create(a);
-    const second = await must(open(), 'room:join', { code: first.room.code, name: 'B', gender: 'woman' });
+    const second = await must(open(), 'room:join', { code: first.room.code, name: 'B', photos: 'actors' });
     await expect.poll(() => seen.length).toBeGreaterThan(0);
     expect(JSON.stringify(seen)).not.toContain(second.token);
     expect(JSON.stringify(second.room)).not.toContain(first.token);
@@ -203,7 +205,7 @@ describe('rooms', () => {
     const hidden = await create(open());
     const first = await must(open(), 'room:quick', { name: 'B', gender: 'woman' });
     const second = await must(open(), 'room:quick', { name: 'C', gender: 'woman' });
-    expect(second.room.seats.map((seat) => seat.gender)).toEqual(['woman', 'woman']);
+    expect(second.room.seats.map((seat) => seat.photos)).toEqual(['actors', 'actors']);
     expect(second.room.code).toBe(first.room.code);
     expect(first.room.code).not.toBe(hidden.room.code);
     expect(second.room.startMs).toBeGreaterThan(0);
@@ -212,7 +214,7 @@ describe('rooms', () => {
   it('keeps team and ordinary quick matches apart', async () => {
     await boot();
     const join = async (teams: boolean) =>
-      (await must(open(), 'room:quick', { name: 'A', gender: 'man', teams })).room.code;
+      (await must(open(), 'room:quick', { name: 'A', photos: 'actresses', teams })).room.code;
     const [team, solo] = [await join(true), await join(false)];
     expect(solo).not.toBe(team);
     expect(await join(true)).toBe(team);
@@ -223,11 +225,11 @@ describe('rooms', () => {
     const [host, guest] = [open(), open()];
     const { room } = await must(host, 'room:create', {
       name: 'A',
-      gender: 'man',
+      photos: 'actresses',
       rules: { ...DEFAULT_RULES, tokensToFinish: 2 },
       board: 6,
     });
-    await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    await must(guest, 'room:join', { code: room.code, name: 'B', photos: 'actresses' });
     await must(host, 'room:start', {});
     expect(await ask(guest, 'room:pause', { paused: true })).toEqual({ ok: false, error: 'NOT_HOST' });
     const seen = new Promise<RoomView>((resolve) => guest.once('room:state', resolve));
@@ -241,10 +243,10 @@ describe('rooms', () => {
     const [host, guest] = [open(), open()];
     const { room } = await must(host, 'room:create', {
       name: 'A',
-      gender: 'man',
+      photos: 'actresses',
       rules: { ...DEFAULT_RULES, teams: true },
     });
-    const { token } = await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    const { token } = await must(guest, 'room:join', { code: room.code, name: 'B', photos: 'actresses' });
     const seats = Promise.all(
       [host, guest].map((c) => new Promise((resolve) => c.once('session:seat', resolve))),
     );
@@ -259,11 +261,11 @@ describe('rooms', () => {
     await create(open(), 'Private');
     const listed = await must(open(), 'room:create', {
       name: 'Host',
-      gender: 'man',
+      photos: 'actresses',
       rules: DEFAULT_RULES,
       listed: true,
     });
-    const quick = await must(open(), 'room:quick', { name: 'Quick', gender: 'man' });
+    const quick = await must(open(), 'room:quick', { name: 'Quick', photos: 'actresses' });
     const { open: rooms, live } = await must(open(), 'room:list', {});
     expect(live).toEqual([]);
     expect(rooms).toHaveLength(2);
@@ -286,7 +288,7 @@ describe('rooms', () => {
     const viewer = open();
     const { room, token } = await create(host);
     const { code } = room;
-    await must(guest, 'room:join', { code, name: 'B', gender: 'woman' });
+    await must(guest, 'room:join', { code, name: 'B', photos: 'actors' });
     expect(await ask(viewer, 'room:watch', { code })).toMatchObject({ error: 'NOT_PLAYING' });
     await must(host, 'room:start', {});
 
@@ -350,7 +352,7 @@ describe('rooms', () => {
     await boot();
     const { room } = await create(open());
     const joined = await must(open(), 'room:join', { code: ` ${room.code.toLowerCase()} `, name: 'B', gender: 'woman' });
-    expect(joined.room.seats.map((seat) => seat.gender)).toEqual(['man', 'woman']);
+    expect(joined.room.seats.map((seat) => seat.photos)).toEqual(['actresses', 'actors']);
     expect(joined.color).toBe('yellow');
   });
 
@@ -407,9 +409,9 @@ it('plays a whole game over sockets, with a dropped connection part way', async 
   const a = open();
   let b = open();
   const [idA, idB] = ['a'.repeat(32), 'b'.repeat(32)];
-  const first = await must(a, 'room:create', { name: 'A', gender: 'man', player: idA, rules: DEFAULT_RULES });
+  const first = await must(a, 'room:create', { name: 'A', photos: 'actresses', player: idA, rules: DEFAULT_RULES });
   expect(JSON.stringify(first.room)).not.toContain(idA);
-  const second = await must(b, 'room:join', { code: first.room.code, name: 'B', gender: 'woman', player: idB });
+  const second = await must(b, 'room:join', { code: first.room.code, name: 'B', photos: 'actors', player: idB });
   const playerA = autoplay(a, first);
   const playerB = autoplay(b, second);
   await must(a, 'room:start', {});
@@ -457,7 +459,7 @@ describe('returning after closing the browser', () => {
     await boot();
     const [host, guest] = [open(), open()];
     const { room } = await create(host);
-    const { token } = await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    const { token } = await must(guest, 'room:join', { code: room.code, name: 'B', photos: 'actresses' });
     await must(host, 'room:start', {});
     const replaced = vi.fn();
     guest.on('session:replaced', replaced);
@@ -481,7 +483,7 @@ describe('chat', () => {
     await boot();
     const [host, guest] = [open(), open()];
     const { room } = await create(host);
-    await must(guest, 'room:join', { code: room.code, name: 'B', gender: 'man' });
+    await must(guest, 'room:join', { code: room.code, name: 'B', photos: 'actresses' });
     return { host, guest, code: room.code };
   }
 
@@ -521,5 +523,223 @@ describe('chat', () => {
     for (let i = 0; i < 7; i++) replies.push((await ask(host, 'chat:say', { text: `${i}` })).ok);
     expect(replies).toEqual([true, true, true, true, true, false, false]);
     await must(host, 'game:roll', { seq: 1 });
+  });
+});
+
+describe('hardening', () => {
+  it('keeps the current seat when going somewhere new fails', async () => {
+    await boot();
+    const host = open();
+    const guest = open();
+    const { room } = await create(host);
+    await must(guest, 'room:join', { code: room.code, name: 'B', photos: 'actors' });
+    expect(await ask(guest, 'room:join', { code: 'ZZZZZ', name: 'B', photos: 'actors' })).toEqual({
+      ok: false,
+      error: 'NOT_FOUND',
+    });
+    expect(await ask(guest, 'room:watch', { code: 'ZZZZZ' })).toEqual({
+      ok: false,
+      error: 'NOT_FOUND',
+    });
+    expect(
+      await ask(guest, 'room:create', { name: 'Admin', photos: 'actors', rules: DEFAULT_RULES }),
+    ).toEqual({ ok: false, error: 'INVALID' });
+    // Still seated: chat reaches the host, and leaving works.
+    const heard = new Promise((resolve) => host.once('chat:message', resolve));
+    await must(guest, 'chat:say', { text: 'still here' });
+    expect(await heard).toMatchObject({ name: 'B', text: 'still here' });
+    await must(guest, 'room:leave', {});
+  });
+
+  it('tells a socket its seat was taken away, and takes it out of the room', async () => {
+    await boot({ lobbyIdleMs: 150 });
+    const client = open();
+    const { room } = await create(client);
+    const removed = new Promise((resolve) => client.once('room:removed', resolve));
+    expect(await removed).toEqual({ code: room.code });
+    expect(server.registry.size).toBe(0);
+    expect(await ask(client, 'chat:say', { text: 'hello?' })).toEqual({
+      ok: false,
+      error: 'NOT_IN_ROOM',
+    });
+    // And it can start again somewhere new.
+    const again = await create(client, 'Again');
+    expect(again.room.seats).toHaveLength(1);
+  });
+
+  it('does not leak a reused room code to a socket removed from the old room', async () => {
+    await boot();
+    const removedClient = open();
+    const { room } = await create(removedClient);
+    const removed = new Promise((resolve) => removedClient.once('room:removed', resolve));
+    const rooms = (server.registry as unknown as { rooms: Map<string, { close(): void }> }).rooms;
+    rooms.get(room.code)!.close();
+    expect(await removed).toEqual({ code: room.code });
+
+    // Force the next room to reuse the very same code.
+    (server.registry as unknown as { newCode(): string }).newCode = () => room.code;
+    const heard: RoomView[] = [];
+    removedClient.on('room:state', (view) => heard.push(view));
+    removedClient.on('chat:message', () => heard.push(room));
+    const host = open();
+    const reused = await create(host, 'NewHost');
+    expect(reused.room.code).toBe(room.code);
+    await must(open(), 'room:join', { code: room.code, name: 'B', photos: 'actors' });
+    await must(host, 'chat:say', { text: 'private to the new room' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(heard).toEqual([]);
+  });
+
+  it('summarises a room, refuses bad names, masks chat, and mutes after a host report', async () => {
+    await boot();
+    const host = open();
+    const guest = open();
+    const { room } = await must(host, 'room:create', {
+      name: 'Hosty',
+      photos: 'none',
+      rules: DEFAULT_RULES,
+      listed: true,
+    });
+    expect(room.seats[0]).toMatchObject({ photos: 'none' });
+    expect(JSON.stringify(room)).not.toContain('gender');
+    expect(await must(open(), 'room:summary', { code: room.code })).toMatchObject({
+      code: room.code,
+      hostName: 'Hosty',
+      board: 4,
+      teams: false,
+      listed: true,
+      phase: 'lobby',
+      seatsTaken: 1,
+      seatsTotal: 4,
+    });
+    expect(await ask(open(), 'room:summary', { code: 'ZZZZZ' })).toEqual({
+      ok: false,
+      error: 'NOT_FOUND',
+    });
+    expect(
+      await ask(open(), 'room:quick', { name: 'khanki', photos: 'actors' }),
+    ).toEqual({ ok: false, error: 'INVALID' });
+
+    await must(guest, 'room:join', { code: room.code, name: 'B', photos: 'actors' });
+    const heard = new Promise((resolve) => host.once('chat:message', resolve));
+    await must(guest, 'chat:say', { text: 'you fucker' });
+    expect(await heard).toMatchObject({ text: 'you ******' });
+    const system = new Promise((resolve) => guest.once('chat:system', resolve));
+    await must(host, 'chat:report', { color: 'yellow' });
+    expect(await system).toMatchObject({ text: expect.stringContaining('muted') });
+    expect(await ask(guest, 'chat:say', { text: 'sorry' })).toEqual({
+      ok: false,
+      error: 'NOT_ALLOWED',
+    });
+  });
+
+  it('deletes leaderboard rows on request', async () => {
+    await boot();
+    const client = open();
+    const player = 'a'.repeat(32);
+    await must(client, 'leaders:delete', { player });
+    expect(await must(client, 'leaders:list', { period: 'all', player })).toEqual({
+      top: [],
+      me: null,
+    });
+  });
+
+  it('caps connections and viewers across the whole server', async () => {
+    await boot({ maxConnections: 1 });
+    expect(await settled(open())).toBe('connected');
+    expect(await settled(open())).toBe('refused');
+  });
+
+  it('caps viewers across the whole server', async () => {
+    await boot({ maxViewersTotal: 0 });
+    const host = open();
+    const { room } = await create(host);
+    await must(host, 'room:bot', { color: 'yellow', level: 'easy' });
+    await must(host, 'room:start', {});
+    expect(await ask(open(), 'room:watch', { code: room.code })).toEqual({
+      ok: false,
+      error: 'SERVER_BUSY',
+    });
+  });
+
+  it('limits leaderboard and lookup requests harder than play', async () => {
+    await boot();
+    const client = open();
+    const replies = [];
+    for (let i = 0; i < 7; i++) {
+      replies.push((await ask(client, 'leaders:list', { period: 'all' })).ok);
+    }
+    expect(replies).toEqual([true, true, true, true, true, false, false]);
+  });
+
+  it('cuts off a client flooding malformed requests', async () => {
+    await boot();
+    const client = open();
+    await settled(client);
+    const gone = new Promise((resolve) => client.once('disconnect', resolve));
+    for (let i = 0; i < 200; i++) client.emit('chat:say', { text: 42 } as never, () => {});
+    await gone;
+    expect(client.connected).toBe(false);
+  });
+
+  it('answers health and metrics', async () => {
+    await boot();
+    await create(open());
+    for (const path of ['/healthz', '/metrics']) {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        ok: true,
+        version: '0.1.0',
+        rooms: 1,
+        connections: 1,
+        viewers: 0,
+      });
+    }
+    expect(server.health()).toMatchObject({ ok: true, rooms: 1 });
+  });
+
+  it('drains: no new rooms, players warned, then closes when rooms empty', async () => {
+    await boot({ drainMs: 5000 });
+    const host = open();
+    await create(host);
+    const warned = new Promise<void>((resolve) => host.once('server:draining', resolve));
+    const drained = server.drain();
+    await warned;
+    expect(server.draining).toBe(true);
+    expect(
+      await ask(open(), 'room:create', { name: 'Late', photos: 'actors', rules: DEFAULT_RULES }),
+    ).toEqual({ ok: false, error: 'SERVER_BUSY' });
+    expect(await ask(open(), 'room:quick', { name: 'Late', photos: 'actors' })).toEqual({
+      ok: false,
+      error: 'SERVER_BUSY',
+    });
+    await must(host, 'room:leave', {});
+    await drained;
+  });
+
+  it('reads strict numeric config', () => {
+    expect(readConfig({ MAX_ROOMS: '10', MAX_CONNECTIONS: '100', MAX_VIEWERS_TOTAL: '50' })).toMatchObject({
+      maxRooms: 10,
+      maxConnections: 100,
+      maxViewersTotal: 50,
+    });
+    expect(readConfig({ CONNECTIONS_PER_IP: '3' }).maxConnectionsPerIp).toBe(3);
+    expect(readConfig({ DRAIN_MS: '0' }).drainMs).toBe(0);
+    expect(readConfig({ LEADERBOARD_SECRET: 'shh' }).leaderboardSecret).toBe('shh');
+    expect(readConfig({ PACE: '0.5' }).pace).toBe(0.5);
+    for (const env of [
+      { PORT: 'abc' },
+      { PORT: '70000' },
+      { PORT: '1.5' },
+      { MAX_ROOMS: '-1' },
+      { MAX_ROOMS: '0' },
+      { TURN_MS: 'soon' },
+      { ENTRIES_PER_MINUTE: '2.5' },
+      { PACE: 'fast' },
+      { WEB_ORIGINS: 'https://a.test,,https://b.test' },
+    ]) {
+      expect(() => readConfig(env)).toThrow();
+    }
   });
 });

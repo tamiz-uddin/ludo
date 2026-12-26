@@ -1,6 +1,7 @@
 import { applyMove, applyRoll, boardOf, dieChances, legalMoves } from '@ludo/engine';
 import type { GameState, Move } from '@ludo/engine';
 import type { Scores } from './evaluate.ts';
+import { medium } from './simple.ts';
 
 export interface SearchLimits {
   /** Most future rolls to look ahead. */
@@ -64,14 +65,23 @@ export function search(state: GameState, judge: Judge, limits: SearchLimits): nu
 
   const me = colors.indexOf(state.current);
   const after = moves.map((m) => applyMove(state, m.token).state);
-  let choice = moves[0]!.token;
+  // Null until a whole depth has finished. If time runs out before even depth
+  // 0, fall back to the medium bot's heuristic move rather than the first
+  // legal move, which could be anything.
+  let choice: number | null = null;
   try {
+    if (limits.timeMs <= 0) throw new OutOfTime();
     for (let depth = 0; depth <= limits.maxDepth; depth++) {
-      const scores = after.map((position) => afterRoll(position, depth)[me]!);
+      const scores: number[] = [];
+      for (const position of after) {
+        if (depth === 0 && performance.now() > deadline) throw new OutOfTime();
+        scores.push(afterRoll(position, depth)[me]!);
+      }
       choice = moves[scores.indexOf(Math.max(...scores))]!.token;
     }
   } catch (error) {
     if (!(error instanceof OutOfTime)) throw error;
+    choice ??= medium(state, moves);
   }
-  return choice;
+  return choice ?? medium(state, moves);
 }

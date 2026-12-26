@@ -3,6 +3,7 @@ import type { BoardSize, Color } from '@ludo/engine';
 import type { RoomView } from '@ludo/protocol';
 import type { ReactNode } from 'react';
 import { PLAYER_STYLE, TEAMS } from '../lib/players.ts';
+import { starFor } from '../lib/stars.ts';
 import { Badge } from './Badge.tsx';
 import { BoardPreview } from './BoardPreview.tsx';
 
@@ -112,7 +113,14 @@ export function LobbySeats({
       <div
         className={`hidden aspect-square w-full seated:col-start-2 seated:block ${board === 6 ? 'seated:row-[2/4]' : 'seated:row-[1/3]'}`}
       >
-        <BoardPreview size={board} near={me} taken={taken} />
+        <BoardPreview
+          size={board}
+          near={me}
+          taken={taken}
+          photos={Object.fromEntries(
+            seats.map((seat) => [seat.color, `/board/${starFor(seat.color, seat.photos, 0, room.deal).file}`]),
+          )}
+        />
       </div>
     </div>
   );

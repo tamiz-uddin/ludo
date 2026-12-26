@@ -4,7 +4,7 @@ import type { Color } from '@ludo/engine';
 import { LONGEST_MESSAGE, REACTIONS } from '@ludo/protocol';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useChat, voiceOf } from '../lib/chat.ts';
+import { blockName, blockedNames, isBlocked, unblockName, useChat, voiceOf } from '../lib/chat.ts';
 import { useOnline } from '../lib/online.ts';
 import { PLAYER_STYLE } from '../lib/players.ts';
 
@@ -19,6 +19,7 @@ export function ChatButton({ className }: { className: string }) {
   return (
     <button
       type="button"
+      data-chat-button
       aria-expanded={open}
       aria-controls={panelId}
       onClick={() => useChat.getState().setOpen(!open)}
@@ -35,10 +36,13 @@ export function ChatButton({ className }: { className: string }) {
   );
 }
 
-/** What a player just said, next to their name. */
+/** What a player just said, next to their name. Blocked players get no bubble. */
 export function ChatBubble({ color }: { color: Color }) {
   const bubble = useChat((s) => s.bubbles[color]);
+  const name = useOnline((s) => s.room?.seats.find((seat) => seat.color === color)?.name);
+  const muted = useChat((s) => s.muted);
   if (!bubble) return null;
+  if (name && (isBlocked(name) || muted.includes(voiceOf({ color, name })))) return null;
   return (
     <span
       key={bubble.id}
@@ -53,25 +57,79 @@ function Log() {
   const messages = useChat((s) => s.messages);
   const muted = useChat((s) => s.muted);
   const me = useOnline((s) => s.me);
-  const end = useRef<HTMLLIElement>(null);
+  const [reported, setReported] = useState<readonly number[]>([]);
+  const [, setBlockedTick] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const nearBottom = useRef(true);
+  const heard = messages.filter(
+    (message) => !muted.includes(voiceOf(message)) && !isBlocked(message.name),
+  );
+
   useEffect(() => {
-    // Not returned, because some browsers give a promise here and React would call it to clean up.
-    void end.current?.scrollIntoView({ block: 'nearest' });
+    const element = box.current;
+    if (!element) return;
+    const last = heard.at(-1);
+    // Follow new messages only if the reader is already near the bottom (or
+    // just sent one); never yank them away from what they are reading.
+    if (nearBottom.current || last?.color === me) {
+      element.scrollTop = element.scrollHeight;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
-  const heard = messages.filter((message) => !muted.includes(voiceOf(message)));
-  if (heard.length === 0) return <p className="py-3 text-sm text-muted">No messages yet.</p>;
+
   return (
-    <ul className="space-y-1.5 py-1 select-text">
-      {heard.map((message) => (
-        <li key={message.id} className="leading-snug [overflow-wrap:anywhere]">
-          <span className="font-semibold" style={{ color: PLAYER_STYLE[message.color].hex }}>
-            {message.color === me ? 'You' : message.name}
-          </span>{' '}
-          {message.text}
-        </li>
-      ))}
-      <li ref={end} aria-hidden />
-    </ul>
+    <div
+      ref={box}
+      onScroll={(event) => {
+        const element = event.currentTarget;
+        nearBottom.current =
+          element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+      }}
+      tabIndex={0}
+      className="min-h-10 flex-1 overflow-y-auto overscroll-contain"
+    >
+      {heard.length === 0 ? (
+        <p className="py-3 text-sm text-muted">No messages yet.</p>
+      ) : (
+        <ul role="log" aria-label="Chat messages" className="space-y-1.5 py-1 select-text">
+          {heard.map((message) => (
+            <li key={message.id} className="leading-snug [overflow-wrap:anywhere]">
+              <span className="font-semibold" style={{ color: PLAYER_STYLE[message.color].hex }}>
+                {message.color === me ? 'You' : message.name}
+              </span>{' '}
+              {message.text}
+              {message.color !== me && (
+                <span className="ml-1 inline-flex align-middle">
+                  <button
+                    type="button"
+                    disabled={reported.includes(message.id)}
+                    aria-label={`Report ${message.name}`}
+                    onClick={() => {
+                      void useOnline.getState().report(message.color);
+                      setReported((done) => [...done, message.id]);
+                    }}
+                    className="min-h-11 px-2 text-xs text-muted underline underline-offset-2 hover:text-cream disabled:no-underline"
+                  >
+                    {reported.includes(message.id) ? 'Reported' : 'Report'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Block ${message.name}`}
+                    onClick={() => {
+                      blockName(message.name);
+                      setBlockedTick((tick) => tick + 1);
+                    }}
+                    className="min-h-11 px-2 text-xs text-muted underline underline-offset-2 hover:text-cream"
+                  >
+                    Block
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -80,8 +138,10 @@ function Mute() {
   const seats = useOnline((s) => s.room?.seats);
   const me = useOnline((s) => s.me);
   const muted = useChat((s) => s.muted);
+  const [, setBlockedTick] = useState(0);
   const others = (seats ?? []).filter((seat) => seat.bot === null && seat.color !== me);
-  if (others.length === 0) return null;
+  const blocked = blockedNames();
+  if (others.length === 0 && blocked.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
       {others.map((seat) => {
@@ -91,12 +151,25 @@ function Mute() {
             key={seat.color}
             type="button"
             onClick={() => useChat.getState().toggleMuted(voiceOf(seat))}
-            className="key-quiet max-w-full truncate px-2.5 py-1.5 text-xs"
+            className="key-quiet min-h-11 max-w-full truncate px-2.5 py-1.5 text-xs"
           >
             {isMuted ? 'Unmute' : 'Mute'} {seat.name}
           </button>
         );
       })}
+      {blocked.map((name) => (
+        <button
+          key={name}
+          type="button"
+          onClick={() => {
+            unblockName(name);
+            setBlockedTick((tick) => tick + 1);
+          }}
+          className="key-quiet min-h-11 max-w-full truncate px-2.5 py-1.5 text-xs"
+        >
+          Unblock {name}
+        </button>
+      ))}
     </div>
   );
 }
@@ -150,9 +223,13 @@ function Compose() {
           value={text}
           onChange={(event) => setText(event.target.value)}
           // Any smaller and iPhones zoom the page in.
-          className="field min-w-0 flex-1 px-3 py-2.5 text-base placeholder:text-muted"
+          className="field min-h-11 min-w-0 flex-1 px-3 py-2.5 text-base placeholder:text-muted"
         />
-        <button type="submit" disabled={!connected || !text.trim()} className="key shrink-0 px-4">
+        <button
+          type="submit"
+          disabled={!connected || !text.trim()}
+          className="key min-h-11 shrink-0 px-4"
+        >
           Send
         </button>
       </form>
@@ -170,17 +247,19 @@ export function ChatPanel() {
   const inRoom = useOnline((s) => s.room !== null);
   const watching = useOnline((s) => s.watching);
   const open = useChat((s) => s.open);
-  const last = useChat((s) => s.messages.at(-1));
-  const muted = useChat((s) => s.muted);
-  const me = useOnline((s) => s.me);
+  const strangers = useOnline((s) => (s.room ? s.room.isPublic || s.room.listed : false));
   if (!inRoom) return null;
-  const close = () => useChat.getState().setOpen(false);
-  const news = last && last.color !== me && !muted.includes(voiceOf(last)) ? `${last.name}: ${last.text}` : '';
+  const close = () => {
+    useChat.getState().setOpen(false);
+    // Put focus back on the Chat button that opened this, not on the board.
+    requestAnimationFrame(() => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>('[data-chat-button]');
+      const visible = [...buttons].find((button) => button.offsetParent !== null);
+      (visible ?? buttons[0])?.focus();
+    });
+  };
   return (
     <>
-      <p aria-live="polite" className="sr-only">
-        {news}
-      </p>
       {open && (
         <section
           id={panelId}
@@ -205,9 +284,13 @@ export function ChatPanel() {
               </svg>
             </button>
           </div>
-          <div className="min-h-10 flex-1 overflow-y-auto overscroll-contain">
-            <Log />
-          </div>
+          {strangers && (
+            <p className="text-sm text-muted">
+              Strangers can read this chat. Do not share personal details; use Report or Block if
+              someone misbehaves.
+            </p>
+          )}
+          <Log />
           <Mute />
           {watching ? (
             <p className="text-sm text-muted">Only players can write.</p>

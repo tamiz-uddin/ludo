@@ -5,8 +5,12 @@ import { join } from 'node:path';
 export const SERVICE_WORKER_PATH = '/sw.js';
 
 async function list(folder: string, url: string): Promise<string[]> {
-  const names = await readdir(folder);
-  return names.sort().map((name) => `${url}/${name}`);
+  const entries = await readdir(folder, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) => `${url}/${name}`);
 }
 
 /** The service worker with the files of the current build filled in. */

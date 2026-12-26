@@ -1,8 +1,9 @@
 {
   "name": "ludo",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22.18"
   },
@@ -11,10 +12,18 @@
     "build": "pnpm --filter @ludo/web build",
     "start": "pnpm --filter @ludo/web start",
     "test": "vitest run",
+    "test:fast": "vitest run --exclude '**/strength*.test.ts' --exclude '**/simulation.test.ts'",
+    "test:slow": "vitest run packages/ai/test/strength.test.ts packages/ai/test/strength-expert.test.ts packages/ai/test/strength-team.test.ts packages/ai/test/strength-six.test.ts packages/engine/test/simulation.test.ts",
+    "test:protocol": "pnpm --filter @ludo/protocol test",
     "test:e2e": "pnpm --filter @ludo/web test:e2e",
+    "coverage": "vitest run --coverage",
+    "lint": "biome lint .",
+    "format:check": "biome format .",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@vitest/coverage-v8": "5.1.2",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }

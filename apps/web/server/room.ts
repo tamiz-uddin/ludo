@@ -1,17 +1,19 @@
 import { chooseMove } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
-import { BOARDS, COLORS, RuleError, applyMove, applyRoll, createGame } from '@ludo/engine';
+import { BOARDS, COLORS, RuleError, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
 import type { BoardSize, Color, GameState, Rules } from '@ludo/engine';
-import { GENDERS, animationMs, randomName } from '@ludo/protocol';
+import { animationMs, containsAbuse, isReservedName, maskAbuse, randomName } from '@ludo/protocol';
 import type {
   Action,
   ChatMessage,
   ChatReaction,
+  ChatSystemMessage,
   GameUpdate,
-  Gender,
   LiveMatch,
   OpenRoom,
+  PhotoPreference,
   Reaction,
+  RoomSummary,
   RoomView,
 } from '@ludo/protocol';
 import type { Config } from './config.ts';
@@ -42,13 +44,17 @@ const MOST_VIEWERS = 50;
 /** Messages kept for people who come in later. */
 const MOST_MESSAGES = 50;
 
+/** Fewer rolls than this and a match does not count for the leaderboard. */
+const FEWEST_ROLLS_TO_COUNT = 20;
+
 /** Shallow enough to take a few milliseconds, since every room shares one thread. */
 const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
 
 interface Seat {
   color: Color;
   readonly name: string;
-  readonly gender: Gender;
+  /** Whose photos appear in this seat's yard. */
+  readonly photos: PhotoPreference;
   /** The id their results are saved under, if they have one. */
   readonly player: string | undefined;
   bot: Level | null;
@@ -58,6 +64,8 @@ interface Seat {
   handedOver: boolean;
   /** Turns in a row that ran out of time. */
   missed: number;
+  /** Muted in chat after reports, for the rest of the room. */
+  chatMuted: boolean;
   lobbyTimer: NodeJS.Timeout | undefined;
 }
 
@@ -77,6 +85,8 @@ export interface RoomHooks {
   onViewersDone: () => void;
   /** The room is finished with and should be forgotten. */
   onClosed: () => void;
+  /** A notice from the server, such as a chat mute after reports. */
+  onSystemMessage?: (message: ChatSystemMessage) => void;
 }
 
 export type RoomConfig = Pick<
@@ -88,6 +98,11 @@ export type RoomConfig = Pick<
   | 'quickGraceMs'
   | 'emptyRoomMs'
   | 'pauseMs'
+  | 'maxPauses'
+  | 'pauseCooldownMs'
+  | 'lobbyIdleMs'
+  | 'maxRoomMs'
+  | 'hostTransferMs'
   | 'pace'
 >;
 
@@ -129,6 +144,13 @@ export class Room {
   private lastMessage = 0;
   private closed = false;
   private listed: boolean;
+  /** Who has reported each seat's chat, by the reported seat's colour. */
+  private readonly reports = new Map<Color, Set<Color>>();
+  private pausesUsed = 0;
+  private pauseEndedAt = 0;
+  private hostTimer: NodeJS.Timeout | undefined;
+  private idleTimer: NodeJS.Timeout | undefined;
+  private lifetimeTimer: NodeJS.Timeout | undefined;
 
   constructor(
     code: string,
@@ -144,6 +166,47 @@ export class Room {
     this.rules = rules;
     this.config = config;
     this.hooks = hooks;
+    // However busy it is, a room does not live forever. 0 means no limit.
+    if (config.maxRoomMs > 0) {
+      this.lifetimeTimer = this.later(() => this.close(), config.maxRoomMs);
+    }
+    this.touch();
+  }
+
+  /**
+   * A timer that cannot take the process down: one room's failure is logged
+   * and contained, and every other room carries on.
+   */
+  private later(run: () => void, ms: number): NodeJS.Timeout {
+    const timer = setTimeout(() => {
+      try {
+        run();
+      } catch (error) {
+        console.error(
+          JSON.stringify({ event: 'room_timer_error', code: this.code, error: String(error) }),
+        );
+      }
+    }, ms);
+    timer.unref?.();
+    return timer;
+  }
+
+  /** Something happened here, so an idle lobby gets its full time again. */
+  private touch() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+    if (this.closed || this.game || this.config.lobbyIdleMs <= 0) return;
+    this.idleTimer = this.later(() => {
+      if (!this.game) this.close();
+    }, this.config.lobbyIdleMs);
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  get viewerCount(): number {
+    return this.viewers.size;
   }
 
   view(): RoomView {
@@ -156,10 +219,10 @@ export class Room {
       board: this.board,
       rules: this.rules,
       seats: this.colors.flatMap((c) => this.seats.get(c) ?? []).map(
-        ({ color, name, gender, bot, connected, away }) => ({
+        ({ color, name, photos, bot, connected, away }) => ({
           color,
           name,
-          gender,
+          photos,
           bot,
           connected,
           away,
@@ -179,8 +242,30 @@ export class Room {
   }
 
   /** Whether a quick match of this kind can add someone here. */
-  isGathering(teams: boolean, board: BoardSize = 4): boolean {
-    return this.isPublic && this.rules.teams === teams && this.board === board && this.hasSpace;
+  isGathering(teams: boolean, board: BoardSize = 4, tokensToFinish?: number): boolean {
+    const tokens = tokensToFinish ?? (board === 6 ? 2 : 4);
+    return (
+      this.isPublic &&
+      this.rules.teams === teams &&
+      this.board === board &&
+      this.rules.tokensToFinish === tokens &&
+      this.hasSpace
+    );
+  }
+
+  /** What someone with the code sees before deciding to join. */
+  summary(): RoomSummary {
+    return {
+      code: this.code,
+      hostName: this.seats.get(this.host)?.name ?? '',
+      board: this.board,
+      teams: this.rules.teams,
+      rules: this.rules,
+      listed: this.listed,
+      phase: !this.game ? 'lobby' : this.game.phase === 'over' ? 'over' : 'playing',
+      seatsTaken: this.seats.size,
+      seatsTotal: this.board,
+    };
   }
 
   private get hasSpace(): boolean {
@@ -237,14 +322,46 @@ export class Room {
   }
 
   say(by: Color, text: string) {
-    const message = { id: ++this.lastMessage, color: by, name: this.seats.get(by)!.name, text };
+    const seat = this.seats.get(by);
+    if (!seat || seat.bot !== null) throw new RequestError('NOT_IN_ROOM');
+    if (seat.chatMuted) throw new RequestError('NOT_ALLOWED');
+    this.touch();
+    // Abusive words are starred out everywhere, private rooms included: the
+    // simpler rule is the safer one, and nobody has to wonder which room they
+    // are in before speaking.
+    const message = { id: ++this.lastMessage, color: by, name: seat.name, text: maskAbuse(text) };
     this.messages = [...this.messages, message].slice(-MOST_MESSAGES);
     this.hooks.onMessage(message);
   }
 
   react(by: Color, reaction: Reaction) {
-    const { name } = this.seats.get(by)!;
-    this.hooks.onReaction({ id: ++this.lastMessage, color: by, name, reaction });
+    const seat = this.seats.get(by);
+    if (!seat || seat.bot !== null) throw new RequestError('NOT_IN_ROOM');
+    if (seat.chatMuted) throw new RequestError('NOT_ALLOWED');
+    this.touch();
+    this.hooks.onReaction({ id: ++this.lastMessage, color: by, name: seat.name, reaction });
+  }
+
+  /**
+   * Report a seat's chat. Two different reporters mute it for the rest of the
+   * room; in a hosted room the host's report alone is enough. Reporting
+   * yourself, a bot, or an empty seat does nothing.
+   */
+  report(by: Color, color: Color) {
+    const target = this.seats.get(color);
+    if (!target || target.bot !== null || by === color) throw new RequestError('NOT_ALLOWED');
+    this.touch();
+    if (target.chatMuted) return;
+    let reporters = this.reports.get(color);
+    if (!reporters) this.reports.set(color, (reporters = new Set()));
+    reporters.add(by);
+    const hostAlone = !this.isPublic && by === this.host;
+    if (!hostAlone && reporters.size < 2) return;
+    target.chatMuted = true;
+    this.hooks.onSystemMessage?.({
+      id: ++this.lastMessage,
+      text: `${target.name} has been muted in chat after being reported.`,
+    });
   }
 
   isConnected(color: Color): boolean {
@@ -264,7 +381,8 @@ export class Room {
   }
 
   /** Seat a person, who starts out connected. */
-  join(name: string, gender: Gender = 'man', player?: string): Color {
+  join(name: string, photos: PhotoPreference = 'actresses', player?: string): Color {
+    if (containsAbuse(name) || isReservedName(name)) throw new RequestError('INVALID');
     if (this.game) throw new RequestError('STARTED');
     const color = SEAT_ORDER[this.board].find((c) => !this.seats.has(c));
     if (!color) throw new RequestError('FULL');
@@ -272,13 +390,14 @@ export class Room {
     this.seats.set(color, {
       color,
       name,
-      gender,
+      photos,
       player,
       bot: null,
       connected: true,
       away: false,
       handedOver: false,
       missed: 0,
+      chatMuted: false,
       lobbyTimer: undefined,
     });
     this.changed();
@@ -302,13 +421,14 @@ export class Room {
     this.seats.set(color, {
       color,
       name: seat?.name ?? randomName([...this.seats.values()].map((s) => s.name)),
-      gender: seat?.gender ?? GENDERS[Math.floor(Math.random() * GENDERS.length)]!,
+      photos: seat?.photos ?? (Math.random() < 0.5 ? 'actresses' : 'actors'),
       player: undefined,
       bot: level,
       connected: true,
       away: false,
       handedOver: false,
       missed: 0,
+      chatMuted: seat?.chatMuted ?? false,
       lobbyTimer: undefined,
     });
   }
@@ -339,7 +459,11 @@ export class Room {
     this.begin();
   }
 
-  /** Stop the game for everyone, or carry on. */
+  /**
+   * Stop the game for everyone, or carry on. A game may be paused only so
+   * many times, for so long each, with a rest between pauses, so pausing
+   * cannot be used to stall a match indefinitely.
+   */
   setPaused(by: Color, paused: boolean) {
     this.requireHost(by);
     if (!this.game || this.game.phase === 'over') throw new RequestError('NOT_ALLOWED');
@@ -348,14 +472,23 @@ export class Room {
       this.resume();
       return;
     }
+    if (this.pausesUsed >= this.config.maxPauses) throw new RequestError('NOT_ALLOWED');
+    if (
+      this.pausesUsed > 0 &&
+      Date.now() - this.pauseEndedAt < this.config.pauseCooldownMs
+    ) {
+      throw new RequestError('NOT_ALLOWED');
+    }
+    this.pausesUsed++;
     clearTimeout(this.turnTimer);
     this.pausedUntil = Date.now() + this.config.pauseMs;
-    this.pauseTimer = setTimeout(() => this.resume(), this.config.pauseMs);
+    this.pauseTimer = this.later(() => this.resume(), this.config.pauseMs);
     this.changed();
   }
 
   private resume() {
     clearTimeout(this.pauseTimer);
+    if (this.pausedUntil !== null) this.pauseEndedAt = Date.now();
     this.pausedUntil = null;
     // A whole turn again, since nobody sits ready while the game is paused.
     this.deadline = Date.now() + this.config.turnMs;
@@ -375,6 +508,10 @@ export class Room {
       seat.missed = 0;
     }
     this.contestants = this.people();
+    this.pausesUsed = 0;
+    this.pauseEndedAt = 0;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
     this.game = createGame([...this.seats.keys()], this.rules, this.board);
     this.deal = Math.floor(Math.random() * 100_000);
     this.seq++;
@@ -388,6 +525,7 @@ export class Room {
     if (this.game?.phase !== 'over') throw new RequestError('NOT_ALLOWED');
     this.game = null;
     this.seq++;
+    this.touch();
     this.sendViewersAway();
     for (const seat of this.people()) {
       seat.away = false;
@@ -442,11 +580,46 @@ export class Room {
       seat.away = seat.handedOver;
       seat.missed = 0;
       clearTimeout(seat.lobbyTimer);
-    } else if (!this.game) {
-      this.freeSeatLater(seat);
+      // Coming back does not take the host role back from whoever took over.
+      if (this.host === color) {
+        clearTimeout(this.hostTimer);
+        this.hostTimer = undefined;
+      }
+    } else {
+      if (!this.game) this.freeSeatLater(seat);
+      if (this.host === color && !this.isPublic) this.hostGone();
     }
     if (this.game?.current === color) this.schedule();
     this.changed();
+  }
+
+  /**
+   * The host has gone. In the lobby, or once the game is over, someone
+   * present takes over at once so the room is never stranded; mid-game the
+   * host keeps the role for a while in case they are only reconnecting.
+   */
+  private hostGone() {
+    if (!this.game || this.game.phase === 'over') {
+      this.transferHost();
+      return;
+    }
+    clearTimeout(this.hostTimer);
+    this.hostTimer = this.later(() => {
+      this.hostTimer = undefined;
+      const host = this.seats.get(this.host);
+      if (host && !host.connected && host.bot === null) this.transferHost();
+    }, this.config.hostTransferMs);
+  }
+
+  /** Hand the host role to the first connected person who is not the host. */
+  private transferHost() {
+    const next = this.colors
+      .flatMap((c) => this.seats.get(c) ?? [])
+      .find((s) => s.bot === null && s.connected && s.color !== this.host);
+    if (!next) return;
+    this.host = next.color;
+    clearTimeout(this.hostTimer);
+    this.hostTimer = undefined;
   }
 
   /** Give up a seat for good. During a game a bot plays on in its place. */
@@ -466,7 +639,11 @@ export class Room {
       this.close();
       return;
     }
-    if (this.host === color) this.host = next.color;
+    if (this.host === color) {
+      this.host = next.color;
+      clearTimeout(this.hostTimer);
+      this.hostTimer = undefined;
+    }
     if (this.game?.current === color) this.schedule();
     this.changed();
   }
@@ -478,6 +655,9 @@ export class Room {
     clearTimeout(this.emptyTimer);
     clearTimeout(this.startTimer);
     clearTimeout(this.pauseTimer);
+    clearTimeout(this.hostTimer);
+    clearTimeout(this.idleTimer);
+    clearTimeout(this.lifetimeTimer);
     for (const seat of this.seats.values()) clearTimeout(seat.lobbyTimer);
     this.sendViewersAway();
     this.hooks.onClosed();
@@ -485,9 +665,12 @@ export class Room {
 
   private freeSeatLater(seat: Seat) {
     clearTimeout(seat.lobbyTimer);
-    seat.lobbyTimer = setTimeout(() => {
-      this.leave(seat.color);
-      this.hooks.onRemoved(seat.color);
+    seat.lobbyTimer = this.later(() => {
+      // They may have come back, moved seat, or already gone.
+      if (this.seats.get(seat.color) !== seat || seat.connected || seat.bot !== null) return;
+      const { color } = seat;
+      this.leave(color);
+      this.hooks.onRemoved(color);
     }, this.isPublic ? this.config.quickGraceMs : this.config.lobbyGraceMs);
   }
 
@@ -506,8 +689,9 @@ export class Room {
       clearTimeout(this.emptyTimer);
       this.emptyTimer = undefined;
     } else {
-      this.emptyTimer ??= setTimeout(() => this.close(), this.config.emptyRoomMs);
+      this.emptyTimer ??= this.later(() => this.close(), this.config.emptyRoomMs);
     }
+    this.touch();
     if (this.isPublic) this.updateCountdown();
     this.hooks.onState(this.view());
   }
@@ -525,11 +709,17 @@ export class Room {
     if (this.startAt !== null && this.startAt <= startAt) return;
     this.startAt = startAt;
     clearTimeout(this.startTimer);
-    this.startTimer = setTimeout(() => {
+    this.startTimer = this.later(() => {
+      if (this.closed || this.game) return;
       for (const seat of this.people().filter((s) => !s.connected)) {
         clearTimeout(seat.lobbyTimer);
         this.seats.delete(seat.color);
         this.hooks.onRemoved(seat.color);
+      }
+      // Everyone may have gone while the countdown ran.
+      if (this.people().length === 0) {
+        this.close();
+        return;
       }
       this.begin();
     }, startAt - Date.now());
@@ -565,16 +755,47 @@ export class Room {
    * places are decided. A win only counts for someone who was still playing for themselves.
    */
   private reportWin() {
-    const { ranking, phase, rules } = this.game!;
+    const { ranking, phase, rules, rolls } = this.game!;
     const winners = rules.teams ? (phase === 'over' ? ranking.slice(0, 2) : []) : ranking.slice(0, 1);
     if (winners.length === 0 || this.contestants.length === 0) return;
-    const outcomes = this.contestants.flatMap(({ player, name, color, bot, away }) =>
-      player === undefined
-        ? []
-        : [{ player, name, won: winners.includes(color) && bot === null && !away }],
-    );
+    const contestants = this.contestants;
     this.contestants = [];
-    this.hooks.onWon(outcomes);
+    // A match only counts when it was a real contest between identified
+    // people: at least two different identified humans began it, every human
+    // who began it is identified, a winner was still playing for themselves,
+    // and enough rolls were made that it was not arranged in a few moves.
+    const identified = new Set(
+      contestants.flatMap(({ player }) => (player === undefined ? [] : [player])),
+    );
+    const totalRolls = Object.values(rolls).reduce((sum, n) => sum + n, 0);
+    // A winner still playing for themselves counts, and so does a seat a bot
+    // took over because its person left: that person is beaten, nobody is
+    // credited with the win, and the other contestants' losses stand. A
+    // winner who handed their turns to a bot and stayed does not count.
+    const genuineWinner = contestants.some(
+      ({ color, bot, away, player }) =>
+        winners.includes(color) && player !== undefined && (bot !== null || !away),
+    );
+    if (
+      identified.size < 2 ||
+      contestants.some(({ player }) => player === undefined) ||
+      !genuineWinner ||
+      totalRolls < FEWEST_ROLLS_TO_COUNT
+    ) {
+      return;
+    }
+    const outcomes = contestants.map(({ player, name, color, bot, away }) => ({
+      player: player!,
+      name,
+      won: winners.includes(color) && bot === null && !away,
+    }));
+    try {
+      this.hooks.onWon(outcomes);
+    } catch (error) {
+      console.error(
+        JSON.stringify({ event: 'leaderboard_record_error', code: this.code, error: String(error) }),
+      );
+    }
   }
 
   /** Set the timer for whatever happens next if the current player does nothing. */
@@ -586,12 +807,12 @@ export class Room {
 
     if (seat.bot !== null || seat.away || now >= this.deadline) {
       const delay = animation + BOT_PAUSE_MS * this.config.pace;
-      this.turnTimer = setTimeout(() => this.playBot(seat), delay);
+      this.turnTimer = this.later(() => this.playBot(seat), delay);
       return;
     }
     const left = this.deadline - now;
     const wait = seat.connected ? left : Math.min(left, animation + this.config.offlineTurnMs);
-    this.turnTimer = setTimeout(() => {
+    this.turnTimer = this.later(() => {
       // Play this one step for them. They only lose control if they seem to have gone.
       seat.missed++;
       if (!seat.connected || seat.missed >= MOST_MISSED) {
@@ -603,11 +824,36 @@ export class Room {
   }
 
   private playBot(seat: Seat) {
-    const game = this.game!;
-    if (game.phase === 'roll') this.act({ kind: 'roll', value: this.hooks.rollDie(game) });
-    else {
-      const token = chooseMove(game, seat.bot ?? 'medium', { limits: BOT_LIMITS });
-      this.act({ kind: 'move', token });
+    const game = this.game;
+    if (!game || game.phase === 'over' || this.closed) return;
+    try {
+      if (game.phase === 'roll') this.act({ kind: 'roll', value: this.hooks.rollDie(game) });
+      else {
+        const token = chooseMove(game, seat.bot ?? 'medium', { limits: BOT_LIMITS });
+        this.act({ kind: 'move', token });
+      }
+    } catch (error) {
+      // A bot failure must not take the room, let alone the process, down.
+      // Fall back to any legal move so the game can carry on.
+      console.error(
+        JSON.stringify({ event: 'bot_error', code: this.code, error: String(error) }),
+      );
+      try {
+        if (this.game && this.game.phase === 'move') {
+          const [move] = legalMoves(this.game);
+          if (move) this.act({ kind: 'move', token: move.token });
+        } else if (this.game && this.game.phase === 'roll') {
+          this.act({ kind: 'roll', value: 1 });
+        }
+      } catch (fallbackError) {
+        console.error(
+          JSON.stringify({
+            event: 'bot_fallback_error',
+            code: this.code,
+            error: String(fallbackError),
+          }),
+        );
+      }
     }
   }
 }

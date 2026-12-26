@@ -4,7 +4,7 @@
  */
 import { createServer } from 'node:http';
 import { readConfig } from './config.ts';
-import { attachGameServer, isGameRequest } from './game.ts';
+import { attachGameServer, isGameRequest, isHealthRequest } from './game.ts';
 import { SERVICE_WORKER_PATH, buildServiceWorker, sendServiceWorker } from './serviceWorker.ts';
 
 const dev = process.argv.includes('--dev');
@@ -13,6 +13,9 @@ Object.assign(process.env, { NODE_ENV: dev ? 'development' : 'production' });
 const { default: next } = await import('next');
 
 const config = readConfig(process.env);
+// In development a restart should be instant, not a graceful drain, unless
+// DRAIN_MS was set on purpose.
+if (dev && process.env.DRAIN_MS === undefined) config.drainMs = 0;
 
 // Next.js listens for every WebSocket on the server it is given, and can close ones
 // it does not know. Giving it a stand-in means it only sees the ones meant for it.
@@ -33,6 +36,11 @@ const serviceWorker = dev
   : await buildServiceWorker(dir, process.env.NEXT_DIST_DIR || '.next');
 
 const http = createServer((req, res) => {
+  if (isHealthRequest(req)) {
+    // Answered by the game server's own listener: GET /healthz and /metrics
+    // both return { ok, version, uptimeSeconds, rooms, connections, viewers }.
+    return;
+  }
   if (serviceWorker !== null && req.url === SERVICE_WORKER_PATH) {
     sendServiceWorker(req, res, serviceWorker);
   } else void handle(req, res);
@@ -53,10 +61,15 @@ http.listen(config.port, config.host, () => {
   console.log(`Ludo is ready on http://localhost:${config.port}${dev ? ' (development)' : ''}`);
 });
 
+let shuttingDown = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    void game.close().finally(() => process.exit(0));
-    // Browsers hold connections open, for hot reload especially, so do not wait on them.
-    setTimeout(() => process.exit(0), 500);
+  process.on(signal, () => {
+    if (shuttingDown) {
+      // A second signal means stop now, drain or no drain.
+      process.exit(0);
+    }
+    shuttingDown = true;
+    // Stop new rooms, warn players, and let games finish for up to DRAIN_MS.
+    void game.drain().finally(() => process.exit(0));
   });
 }

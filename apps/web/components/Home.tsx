@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useOnline } from '../lib/online.ts';
 import { HomeBoard } from './HomeBoard.tsx';
 import type { Table } from './HomeBoard.tsx';
+import { HowToPlay } from './HowToPlay.tsx';
 import { InstallApp, InstallHint } from './InstallApp.tsx';
 import { Leaderboard } from './Leaderboard.tsx';
 import { OnlineForm } from './OnlineForm.tsx';
@@ -19,7 +20,7 @@ const TABS = [
 /** The first screen. `invite` is a room code from a shared link. */
 export function Home({ invite }: { invite: string }) {
   const [online, setOnline] = useState(invite !== '');
-  const [table, setTable] = useState<Table>({ size: 4, genders: { red: 'man', yellow: 'man' } });
+  const [table, setTable] = useState<Table>({ size: 4, photoPrefs: { red: 'actresses', yellow: 'actresses' } });
   const notice = useOnline((s) => s.notice);
   const watchable = useOnline((s) => s.watchable);
   const watch = useOnline((s) => s.watch);
@@ -36,6 +37,7 @@ export function Home({ invite }: { invite: string }) {
             <HomeBoard table={table} />
           </div>
           <div className="flex gap-2 split:gap-3">
+            <HowToPlay />
             <Leaderboard />
             <InstallApp />
           </div>
@@ -58,7 +60,7 @@ export function Home({ invite }: { invite: string }) {
               type="button"
               aria-pressed={online === tab.online}
               onClick={() => setOnline(tab.online)}
-              className="relative flex-1 rounded-lg py-2.5 font-semibold text-muted transition-colors hover:text-cream aria-pressed:text-cream"
+              className="relative min-h-11 flex-1 rounded-lg py-2.5 font-semibold text-muted transition-colors hover:text-cream aria-pressed:text-cream"
             >
               {tab.label}
             </button>
@@ -71,10 +73,10 @@ export function Home({ invite }: { invite: string }) {
           >
             <p>You still have a seat in room {held}.</p>
             <div className="flex gap-2">
-              <button type="button" disabled={busy} onClick={rejoin} className="key px-4 py-2">
+              <button type="button" disabled={busy} onClick={rejoin} className="key min-h-11 px-4 py-2">
                 Rejoin
               </button>
-              <button type="button" onClick={dismissHeld} className="key-quiet px-4 py-2">
+              <button type="button" onClick={dismissHeld} className="key-quiet min-h-11 px-4 py-2">
                 Not now
               </button>
             </div>
@@ -87,7 +89,7 @@ export function Home({ invite }: { invite: string }) {
               <button
                 type="button"
                 onClick={() => void watch(watchable)}
-                className="key-quiet shrink-0 px-4 py-2"
+                className="key-quiet min-h-11 shrink-0 px-4 py-2"
               >
                 Watch it
               </button>
@@ -95,19 +97,20 @@ export function Home({ invite }: { invite: string }) {
           </div>
         )}
         <div className="surface animate-rise rounded-2xl p-4 [animation-delay:200ms] seated:p-6">
-          <div key={String(online)} className="@container animate-fade">
-            {online ? (
-              <OnlineForm invite={invite} onTable={setTable} />
-            ) : (
-              <SetupForm onTable={setTable} />
-            )}
+          {/* Both stay mounted, hidden, so switching tabs keeps names and choices. */}
+          <div hidden={online} className="@container">
+            <SetupForm active={!online} onTable={setTable} />
+          </div>
+          <div hidden={!online} className="@container">
+            <OnlineForm active={online} invite={invite} onTable={setTable} />
           </div>
         </div>
         <footer className="mt-2 text-center text-sm text-muted">
           <InstallHint />
-          <Link href="/credits" className="inline-block py-2.5 underline underline-offset-4 hover:text-cream">
-            Photo credits
+          <Link href="/credits" className="inline-block min-h-11 py-2.5 underline underline-offset-4 hover:text-cream">
+            Credits
           </Link>
+          <p className="pb-1 text-xs">Ludo version 0.1.0</p>
         </footer>
       </div>
     </main>

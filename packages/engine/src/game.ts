@@ -2,19 +2,46 @@ import { BOARDS, YARD, boardOf, perColor, ringIndex } from './board.ts';
 import type { BoardSize, Color } from './board.ts';
 import { hasFinished, moverOf, sideOf } from './teams.ts';
 import { DEFAULT_RULES, RuleError } from './types.ts';
+import { validateRules } from './validate.ts';
 import type { GameEvent, GameState, Move, Result, Rules, TokenRef } from './types.ts';
+
+export interface CreateGameOptions {
+  /**
+   * Who rolls first. Defaults to the first player in board order. Passing a
+   * starting colour lets callers rotate the first turn between games instead
+   * of always favouring the same seat.
+   */
+  start?: Color;
+}
 
 export function createGame(
   colors: readonly Color[],
   rules: Partial<Rules> = {},
   board: BoardSize = 4,
+  options: CreateGameOptions = {},
 ): GameState {
+  if (board !== 4 && board !== 6) {
+    throw new RuleError('INVALID_RULES', `A board is for 4 or 6 players, got ${String(board)}`);
+  }
+  if (!Array.isArray(colors)) {
+    throw new RuleError('INVALID_PLAYERS', 'Players must be a list of colours');
+  }
   const players = BOARDS[board].colors.filter((c) => colors.includes(c));
   if (players.length !== colors.length || players.length < 2) {
     throw new RuleError('INVALID_PLAYERS', `A game needs 2 to ${board} of its board's colours`);
   }
-  if (rules.teams && (board !== 4 || players.length !== 4)) {
-    throw new RuleError('INVALID_PLAYERS', 'A team game needs the board for 4, with every colour');
+  const problems = validateRules(rules, board, players);
+  if (problems.length > 0) {
+    throw new RuleError(
+      problems.some((problem) => problem.startsWith('a team game')) ? 'INVALID_PLAYERS' : 'INVALID_RULES',
+      `Invalid rules: ${problems.join('; ')}`,
+    );
+  }
+  if (!options || typeof options !== 'object') {
+    throw new RuleError('INVALID_PLAYERS', 'Options must be an object');
+  }
+  if (options.start !== undefined && !players.includes(options.start)) {
+    throw new RuleError('INVALID_PLAYERS', `${String(options.start)} is not playing, so cannot start`);
   }
   const allRules = { ...DEFAULT_RULES, ...rules };
   return {
@@ -24,7 +51,7 @@ export function createGame(
     tokens: perColor((c) =>
       players.includes(c) ? Array<number>(allRules.tokensToFinish).fill(YARD) : [],
     ),
-    current: players[0]!,
+    current: options.start ?? players[0]!,
     phase: 'roll',
     die: null,
     consecutiveSixes: 0,
@@ -117,7 +144,9 @@ export function legalMoves(state: GameState): Move[] {
 
     const square = ringIndex(board, color, to);
     const there = square === null || board.safe.has(square) ? [] : opponentsAt(state, color, square);
-    // Only a pair captures a pair.
+    // Only a pair captures a pair. With three or more opponents on the square the
+    // same rule decides it: a pair landing there captures every one of them,
+    // while a lone token captures none and is held on the square (see isBlocked).
     const spared = pairedWith === null ? pairsAmong(state, there) : [];
     moves.push({ color, token, from, to, pairedWith, captures: there.filter((t) => !spared.includes(t)) });
   });

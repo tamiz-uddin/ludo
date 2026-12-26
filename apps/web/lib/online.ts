@@ -1,10 +1,11 @@
 import type { Level } from '@ludo/ai';
 import { perColor } from '@ludo/engine';
 import type { BoardSize, Color, Rules } from '@ludo/engine';
+import { PROTOCOL_VERSION } from '@ludo/protocol';
 import type {
   ClientEvents,
   ErrorCode,
-  Gender,
+  PhotoPreference,
   Leaders,
   Period,
   Reaction,
@@ -13,6 +14,7 @@ import type {
   RequestName,
   ResponseData,
   RoomList,
+  RoomSummary,
   RoomView,
   ServerEvents,
   Session,
@@ -22,9 +24,9 @@ import { create } from 'zustand';
 import { useChat } from './chat.ts';
 import { dropSeat, heldSeat, holdSeat } from './heldSeat.ts';
 import { PLAYER_STYLE } from './players.ts';
-import type { Genders, Seats } from './players.ts';
+import type { PhotoPrefs, Seats } from './players.ts';
 import { playerId } from './profile.ts';
-import { DEFAULT_GENDERS, useGame } from './store.ts';
+import { DEFAULT_PHOTO_PREFS, normalizePhotoPrefs, useGame } from './store.ts';
 
 type GameSocket = Socket<ServerEvents, ClientEvents>;
 type Failure = ErrorCode | 'OFFLINE';
@@ -73,16 +75,16 @@ interface OnlineStore {
   pausedUntil: number | null;
   create: (
     name: string,
-    gender: Gender,
+    photos: PhotoPreference,
     rules: Rules,
     options: { board: BoardSize; listed: boolean },
   ) => Promise<void>;
-  join: (code: string, name: string, gender: Gender) => Promise<void>;
+  join: (code: string, name: string, photos: PhotoPreference) => Promise<void>;
   /** Play with strangers. */
   quick: (
     name: string,
-    gender: Gender,
-    kind: { board: BoardSize; teams: boolean },
+    photos: PhotoPreference,
+    kind: { board: BoardSize; teams: boolean; tokensToFinish?: Rules['tokensToFinish'] },
   ) => Promise<void>;
   /** Watch a match without playing. */
   watch: (code: string) => Promise<void>;
@@ -111,6 +113,12 @@ interface OnlineStore {
   /** Say something to the room. Gives what went wrong, or an empty string. */
   say: (text: string) => Promise<string>;
   react: (reaction: Reaction) => Promise<string>;
+  /** Report the player in a seat to the server. */
+  report: (color: Color) => Promise<void>;
+  /** Delete this browser's leaderboard entry. */
+  deleteLeaderboard: () => Promise<void>;
+  /** What a room code leads to, or null if there is no such room or it cannot be reached. */
+  roomSummary: (code: string) => Promise<RoomSummary | null>;
 }
 
 let socket: GameSocket | null = null;
@@ -162,6 +170,17 @@ async function getSocket(): Promise<GameSocket> {
   created.on('watch:ended', () => {
     if (useOnline.getState().watching) forget(MATCH_OVER);
   });
+  // The seat was taken away (expired, room closed, server stopping): it is gone, so do not
+  // offer it back. Clear the held seat and go home with a notice.
+  created.on('room:removed', () => forget('You were removed from that room.'));
+  created.on('chat:system', (message) => {
+    if (isInRoom()) useOnline.setState({ notice: message.text });
+  });
+  created.on('server:draining', () => {
+    useOnline.setState({
+      notice: 'The server is restarting soon. Finish this game; new rooms are paused.',
+    });
+  });
   return created;
 }
 
@@ -183,10 +202,26 @@ async function request<K extends RequestName>(
       e: K,
       d: RequestInput<K>,
     ) => Promise<Reply<ResponseData<K>>>;
-    return await send.call(target, event, data);
+    return await send.call(target, event, { v: PROTOCOL_VERSION, ...data });
   } catch {
     return { ok: false, error: 'OFFLINE' };
   }
+}
+
+/** Report the player in a seat to the server. */
+export async function report(color: Color): Promise<void> {
+  await request('chat:report', { color });
+}
+
+/** Delete this browser's leaderboard entry. */
+export async function deleteLeaderboard(): Promise<void> {
+  await request('leaders:delete', { player: playerId() });
+}
+
+/** What a room code leads to, or null if there is no such room or it cannot be reached. */
+export async function roomSummary(code: string): Promise<RoomSummary | null> {
+  const reply = await request('room:summary', { code });
+  return reply.ok ? reply.data : null;
 }
 
 const endsAt = (turnMs: number | null) => (turnMs === null ? null : Date.now() + turnMs);
@@ -201,19 +236,20 @@ function refresh() {
   }
   const names = perColor((c) => PLAYER_STYLE[c].label);
   const seats: Seats = {};
-  const genders: Genders = { ...DEFAULT_GENDERS };
+  const sent: Partial<Record<Color, unknown>> = {};
   for (const seat of room.seats) {
     names[seat.color] = seat.name;
-    genders[seat.color] = seat.gender;
+    sent[seat.color] = seat.photos;
     seats[seat.color] = seat.bot ?? 'person';
   }
+  const photoPrefs: PhotoPrefs = normalizePhotoPrefs({ ...DEFAULT_PHOTO_PREFS, ...sent });
   useGame.getState().sync({
     me,
     seq: room.seq,
     game: room.game,
     names,
     seats,
-    genders,
+    photoPrefs,
     deal: room.deal,
     inControl:
       me !== null &&
@@ -437,10 +473,12 @@ export const useOnline = create<OnlineStore>(() => ({
   startsAt: null,
   pausedUntil: null,
 
-  create: (name, gender, rules, options) =>
-    openRoom('room:create', { name, gender, rules, ...options }),
-  join: (code, name, gender) => openRoom('room:join', { code, name, gender }),
-  quick: (name, gender, kind) => openRoom('room:quick', { name, gender, ...kind }),
+  create: (name, photos, rules, options) =>
+    openRoom('room:create', { name, photos, rules, ...options }),
+  join: (code, name, photos) =>
+    openRoom('room:join', { code, name, photos }),
+  quick: (name, photos, kind) =>
+    openRoom('room:quick', { name, photos, ...kind }),
   watch: openMatch,
   restore: (invite) => {
     if (socket) return;
@@ -479,4 +517,7 @@ export const useOnline = create<OnlineStore>(() => ({
   back: () => void command('game:back', {}),
   say: (text) => speak('chat:say', { text }),
   react: (reaction) => speak('chat:react', { reaction }),
+  report,
+  deleteLeaderboard,
+  roomSummary,
 }));

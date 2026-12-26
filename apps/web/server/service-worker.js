@@ -8,22 +8,40 @@
  */
 /* global BUILD, FILES, MEDIA */
 
-const APP_CACHE = `app-${BUILD}`;
+/** Bump when this file's behaviour changes, so old caches are left behind on activate. */
+const VERSION = 2;
+const APP_CACHE = `app-${BUILD}-v${VERSION}`;
 const MEDIA_CACHE = 'media';
+/** Photos and sounds kept at most. The oldest go first; the current set fits well inside this. */
+const MEDIA_MAX = 120;
 const PAGES = ['/', '/credits'];
 /** On a poor connection, open the saved page after this long. */
 const PATIENCE_MS = 3000;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(APP_CACHE)
-      .then((cache) =>
-        cache.addAll([...PAGES.map((url) => new Request(url, { cache: 'reload' })), ...FILES]),
-      ),
+    (async () => {
+      const cache = await caches.open(APP_CACHE);
+      const wanted = [...PAGES.map((url) => new Request(url, { cache: 'reload' })), ...FILES];
+      // One missing file must not fail the whole install: keep what arrived, log the rest.
+      const results = await Promise.allSettled(wanted.map((request) => cache.add(request)));
+      results.forEach((result, i) => {
+        if (result.status === 'rejected') {
+          console.warn('Could not save for offline use:', String(wanted[i].url ?? wanted[i]), result.reason);
+        }
+      });
+    })(),
   );
-  // A new version waits until every tab of the old one is closed, so no game loses its files.
+  // A new version waits until the player accepts it (SKIP_WAITING) or every tab of the old one
+  // is closed, so no game loses its files mid-move.
 });
+
+async function trimMedia(cache) {
+  const keys = await cache.keys();
+  for (const key of keys.slice(0, Math.max(0, keys.length - MEDIA_MAX))) {
+    await cache.delete(key);
+  }
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -31,6 +49,7 @@ self.addEventListener('activate', (event) => {
       for (const name of await caches.keys()) {
         if (name !== APP_CACHE && name !== MEDIA_CACHE) await caches.delete(name);
       }
+      await trimMedia(await caches.open(MEDIA_CACHE));
       // Lets the browser ask for the page while this worker is still starting.
       await self.registration.navigationPreload?.enable();
       await self.clients.claim();
@@ -50,7 +69,19 @@ async function page(event) {
   }
   const { pathname } = new URL(event.request.url);
   const app = await caches.open(APP_CACHE);
-  return (await app.match(pathname, { ignoreVary: true })) ?? network;
+  // An unknown route offline still opens the app shell, which can show the menu.
+  const saved =
+    (await app.match(pathname, { ignoreVary: true })) ??
+    (await app.match('/', { ignoreVary: true }));
+  if (saved) return saved;
+  try {
+    return await network;
+  } catch {
+    return new Response('You are offline, and this page has not been saved yet.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
 }
 
 async function appFile(request) {
@@ -62,13 +93,20 @@ async function appFile(request) {
   return new Response(saved.body, saved);
 }
 
+const savesData = () => self.navigator?.connection?.saveData === true;
+
 /** Answer with the saved copy at once, and check for a newer one for next time. */
 async function media(event) {
   const cache = await caches.open(MEDIA_CACHE);
   const { url } = event.request;
   const saved = await cache.match(url);
-  const latest = fetch(event.request).then((response) => {
-    if (response.status === 200) event.waitUntil(cache.put(url, response.clone()));
+  // On a data-saver connection, a saved copy is good enough: skip the revalidation fetch.
+  if (saved && savesData()) return saved;
+  const latest = fetch(event.request).then(async (response) => {
+    if (response.status === 200) {
+      await cache.put(url, response.clone());
+      await trimMedia(cache);
+    }
     return response;
   });
   if (!saved) return latest;
@@ -92,8 +130,13 @@ async function saveMedia() {
     // One at a time, to leave the connection free for the game.
     if (!(await cache.match(url))) await cache.add(url).catch(() => {});
   }
+  await trimMedia(cache);
 }
 
 self.addEventListener('message', (event) => {
   if (event.data === 'save-media') event.waitUntil(saveMedia());
+  // The player accepted the update the page offered them.
+  if (event.data === 'SKIP_WAITING' || event.data?.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+  }
 });

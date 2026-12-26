@@ -1,7 +1,7 @@
 import { BOARDS, SIX_PLAYER_RULES, createGame } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
-import { unpackWeights } from '../src/expert.ts';
+import { packWeights, unpackPackedWeights, unpackWeights } from '../src/expert.ts';
 import { Network } from '../src/network.ts';
 
 const network = new Network(unpackWeights());
@@ -88,5 +88,41 @@ describe('network', () => {
     const before = pupil.chances(game)[0]!;
     pupil.learn(game, [1, 0, 0, 0], 0.001);
     expect(pupil.chances(game)[0]).toBeGreaterThan(before);
+  });
+});
+
+describe('packed weights', () => {
+  it('round-trip through packing unchanged', () => {
+    for (const [kind, board] of [['solo', 4], ['team', 4], ['six', 6]] as const) {
+      const weights = unpackWeights(kind);
+      expect(unpackPackedWeights(packWeights(weights, board), board)).toEqual(weights);
+    }
+  });
+
+  it('round-trip arbitrary weights to within half a step', () => {
+    const weights = new Float32Array(unpackWeights().length);
+    weights.forEach((_, i) => (weights[i] = Math.sin(i) / 10));
+    const packed = packWeights(weights, 4);
+    const back = unpackPackedWeights(packed, 4);
+    back.forEach((value, i) => {
+      expect(Math.abs(value - weights[i]!)).toBeLessThan(0.001);
+    });
+  });
+
+  it('reject corrupt packed weights with a clear error', () => {
+    const packed = packWeights(unpackWeights(), 4);
+    const corrupt = (change: Partial<typeof packed>) => () =>
+      unpackPackedWeights({ ...packed, ...change }, 4);
+    expect(corrupt({ PACKED: packed.PACKED.slice(0, -8) })).toThrow(/Corrupt expert weights/);
+    expect(corrupt({ PACKED: 'not base64!!' })).toThrow(/Corrupt expert weights/);
+    expect(corrupt({ SCALES: packed.SCALES.slice(1) })).toThrow(/scales/);
+    expect(corrupt({ SCALES: [Number.NaN, ...packed.SCALES.slice(1)] })).toThrow(/scale 0/);
+    expect(corrupt({ SCALES: [0, ...packed.SCALES.slice(1)] })).toThrow(/scale 0/);
+    expect(corrupt({ SCALES: [-1, ...packed.SCALES.slice(1)] })).toThrow(/scale 0/);
+    expect(() => packWeights(new Float32Array(3), 4)).toThrow(/Corrupt expert weights/);
+    const nan = unpackWeights();
+    nan[0] = Number.NaN;
+    expect(() => packWeights(nan, 4)).toThrow(/not finite/);
+    expect(() => new Network(nan)).toThrow(/not all finite/);
   });
 });

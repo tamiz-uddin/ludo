@@ -10,7 +10,9 @@ import { Network } from '../src/network.ts';
 import { isDecided, seededRandom, winners } from './play.ts';
 
 const [file, count = '3000'] = process.argv.slice(2);
-if (!file) throw new Error('Usage: cases <file> [positions]');
+if (!file || !Number.isInteger(Number(count)) || Number(count) < 1) {
+  throw new Error('Usage: cases <file> [positions, a whole number of at least 1]');
+}
 const random = seededRandom(1);
 const below = (n: number) => Math.floor(random() * n);
 const coin = () => random() < 0.5;

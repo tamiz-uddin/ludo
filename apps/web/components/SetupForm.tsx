@@ -3,18 +3,19 @@
 import { LEVELS } from '@ludo/ai';
 import { COLORS, DEFAULT_RULES, perColor } from '@ludo/engine';
 import type { Color, Rules } from '@ludo/engine';
-import { GENDERS, randomName } from '@ludo/protocol';
+import { randomName } from '@ludo/protocol';
+import type { PhotoPreference } from '@ludo/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LEVEL_LABEL, PLAYER_STYLE } from '../lib/players.ts';
-import type { Genders, Names, Seat, Seats } from '../lib/players.ts';
-import { saveGender, saveName, savedGender, savedName } from '../lib/profile.ts';
-import { DEFAULT_GENDERS, useGame } from '../lib/store.ts';
+import type { Names, PhotoPrefs, Seat, Seats } from '../lib/players.ts';
+import { saveName, savePhotoPreference, savedName, savedPhotoPreference } from '../lib/profile.ts';
+import { DEFAULT_PHOTO_PREFS, useGame } from '../lib/store.ts';
 import { Badge } from './Badge.tsx';
 import { Expander } from './Expander.tsx';
 import { GameTypeField } from './GameTypeField.tsx';
 import type { GameType } from './GameTypeField.tsx';
-import { GenderField } from './GenderField.tsx';
+import { PhotoField } from './PhotoField.tsx';
 import { RulesFields, rulesSummary } from './RulesFields.tsx';
 import type { Table } from './HomeBoard.tsx';
 import { SeatList } from './SeatList.tsx';
@@ -24,7 +25,7 @@ type Pick = Seat | 'none';
 /** Six players are only for online rooms. */
 const TYPES: readonly GameType[] = ['four', 'teams'];
 
-export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
+export function SetupForm({ onTable, active = true }: { onTable: (table: Table) => void; active?: boolean }) {
   const start = useGame((s) => s.start);
   const [picked, setPicked] = useState<Record<Color, Pick>>(() => ({
     ...perColor((): Pick => 'none'),
@@ -32,7 +33,7 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
     yellow: 'medium',
   }));
   const [names, setNames] = useState<Names>(() => perColor(() => ''));
-  const [genders, setGenders] = useState<Genders>(DEFAULT_GENDERS);
+  const [photoPrefs, setPhotoPrefs] = useState<PhotoPrefs>(DEFAULT_PHOTO_PREFS);
   // After the first render, because the server knows neither what is saved nor the random names.
   useEffect(() => {
     // The first seat is the owner's until they change it.
@@ -43,8 +44,29 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
       COLORS.forEach((color, i) => (filled[color] ||= fresh[i]!));
       return filled;
     });
-    setGenders((chosen) => ({ ...chosen, [COLORS[0]!]: savedGender() ?? chosen[COLORS[0]!] }));
+    setPhotoPrefs((chosen) => ({ ...chosen, [COLORS[0]!]: savedPhotoPreference() ?? chosen[COLORS[0]!] }));
   }, []);
+
+  // Both forms stay mounted; when this one comes back, pick up the name and
+  // photo choice the online form may have saved meanwhile.
+  useEffect(() => {
+    if (!active) return;
+    const saved = savedName();
+    if (saved) {
+      setNames((typed) => {
+        const first = COLORS.find((color) => picked[color] === 'person') ?? COLORS[0]!;
+        return typed[first] === saved ? typed : { ...typed, [first]: saved };
+      });
+    }
+    const preference = savedPhotoPreference();
+    if (preference) {
+      setPhotoPrefs((chosen) => {
+        const first = COLORS.find((color) => picked[color] === 'person') ?? COLORS[0]!;
+        return chosen[first] === preference ? chosen : { ...chosen, [first]: preference };
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
 
   const [rules, setRules] = useState<Rules>({ ...DEFAULT_RULES });
   const { teams } = rules;
@@ -52,25 +74,31 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
   const seats = perColor((c) => (teams && picked[c] === 'none' ? 'medium' : picked[c]));
 
   const colors = COLORS.filter((c) => seats[c] !== 'none');
-  const ready = colors.length >= 2;
+  const people = colors.filter((c) => seats[c] === 'person');
+  const typed = people.map((c) => names[c].trim().toLowerCase()).filter(Boolean);
+  const duplicate = typed.find((name, i) => typed.indexOf(name) !== i);
+  const ready = colors.length >= 2 && !duplicate;
   const owner = colors.find((c) => seats[c] === 'person');
 
   useEffect(() => {
+    if (!active) return; // The hidden form must not fight the visible one for the board.
     const playing = COLORS.filter((color) => teams || picked[color] !== 'none');
-    onTable({ size: 4, genders: Object.fromEntries(playing.map((c) => [c, genders[c]])) });
-  }, [onTable, picked, teams, genders]);
+    onTable({ size: 4, photoPrefs: Object.fromEntries(playing.map((c) => [c, photoPrefs[c]])) });
+  }, [active, onTable, picked, teams, photoPrefs]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!ready) return;
     const chosen: Seats = {};
     const shown = { ...names };
-    const cast = { ...genders };
+    const cast = { ...photoPrefs };
     for (const color of colors) {
       chosen[color] = seats[color] as Seat;
       shown[color] = names[color].trim() || randomName(Object.values(shown));
       if (seats[color] !== 'person') {
-        cast[color] = GENDERS[Math.floor(Math.random() * GENDERS.length)]!;
+        // Bots get actresses or actors at random; people choose for themselves.
+        const botPhotos: PhotoPreference[] = ['actresses', 'actors'];
+        cast[color] = botPhotos[Math.floor(Math.random() * botPhotos.length)]!;
       }
     }
     start(chosen, shown, rules, cast);
@@ -104,7 +132,7 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
                   onChange={(e) =>
                     setPicked({ ...picked, [color]: e.target.value as Pick })
                   }
-                  className={`field min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 grow min-[23rem]:grow-0' : 'flex-1'}`}
+                  className={`field min-h-11 min-w-0 px-3 py-2.5 ${seats[color] === 'person' ? 'w-28 grow min-[23rem]:grow-0' : 'flex-1'}`}
                 >
                   {!teams && <option value="none">Not playing</option>}
                   <option value="person">Person</option>
@@ -129,18 +157,18 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
                     }}
                     onFocus={(e) => e.target.select()}
                     // On the narrowest phones the name goes on a line of its own, below the seat.
-                    className="field ml-25 w-[calc(100%-6.25rem)] animate-fade px-3 py-2.5 placeholder:text-muted min-[23rem]:ml-0 min-[23rem]:w-0 min-[23rem]:min-w-0 min-[23rem]:flex-1"
+                    className="field ml-25 min-h-11 w-[calc(100%-6.25rem)] animate-fade px-3 py-2.5 placeholder:text-muted min-[23rem]:ml-0 min-[23rem]:w-0 min-[23rem]:min-w-0 min-[23rem]:flex-1"
                   />
                 )}
                 {seats[color] === 'person' && (
-                  <div className="w-full animate-fade pl-25 @min-[30rem]:w-42 @min-[30rem]:pl-0">
-                    <GenderField
-                      label={`${label} is a`}
-                      name={`gender-${color}`}
-                      value={genders[color]}
-                      onChange={(gender) => {
-                        setGenders({ ...genders, [color]: gender });
-                        if (color === owner) saveGender(gender);
+                  <div className="w-full animate-fade pl-25 @min-[34rem]:w-64 @min-[34rem]:pl-0">
+                    <PhotoField
+                      ariaLabel={`${label} yard photos`}
+                      name={`photos-${color}`}
+                      value={photoPrefs[color]}
+                      onChange={(photos) => {
+                        setPhotoPrefs({ ...photoPrefs, [color]: photos });
+                        if (color === owner) savePhotoPreference(photos);
                       }}
                     />
                   </div>
@@ -150,8 +178,15 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
           }}
         </SeatList>
         <p className="mt-3 text-sm text-muted">
-          Men get actresses in their yard, and women get actors. Each capture brings a new star.
+          Each person sharing this device chooses their own yard photos; bots get actresses or
+          actors at random. Each capture brings a new star.
         </p>
+        {duplicate && (
+          <p role="alert" className="mt-2 text-sm text-brass">
+            Two players are both called “{names[people.find((c) => names[c].trim().toLowerCase() === duplicate)!].trim()}”.
+            Give each person a different name so turns and chat stay clear.
+          </p>
+        )}
       </fieldset>
 
       <Expander title="Rules" summary={rulesSummary(rules)}>
@@ -167,7 +202,11 @@ export function SetupForm({ onTable }: { onTable: (table: Table) => void }) {
         >
           Start game
         </button>
-        {!ready && <p className="mt-2 text-sm text-muted">Choose at least two players.</p>}
+        {!ready && (
+          <p className="mt-2 text-sm text-muted">
+            {duplicate ? 'Change one of the duplicate names to start.' : 'Choose at least two players to start.'}
+          </p>
+        )}
       </div>
     </form>
   );
