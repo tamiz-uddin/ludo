@@ -4,7 +4,11 @@ import type { GameState } from './types.ts';
 
 /** The colour on the opposite side of the board for four. In a team game that is the partner. */
 export function partnerOf(color: Color): Color {
-  return COLORS[(COLORS.indexOf(color) + 2) % COLORS.length]!;
+  const index = COLORS.indexOf(color);
+  if (index < 0) {
+    throw new RangeError(`${color} is not on the board for four, so it has no partner`);
+  }
+  return COLORS[(index + 2) % COLORS.length]!;
 }
 
 /** The colours that win together with this one, itself included. */
@@ -13,9 +17,14 @@ export function sideOf(state: Pick<GameState, 'rules'>, color: Color): readonly 
 }
 
 /** Whether a colour in play has brought all its tokens home. */
-export function hasFinished(state: Pick<GameState, 'board' | 'tokens'>, color: Color): boolean {
+export function hasFinished(
+  state: Pick<GameState, 'board' | 'tokens' | 'players'>,
+  color: Color,
+): boolean {
+  if (!state.players.includes(color)) return false;
   const { home } = boardOf(state);
-  return state.tokens[color].every((p) => p === home);
+  const tokens = state.tokens[color];
+  return tokens.length > 0 && tokens.every((p) => p === home);
 }
 
 /** Whose tokens the current player moves: their own, or their partner's once they have finished. */

@@ -23,18 +23,44 @@ export interface Config {
   quickStartMs: number;
   /** How long someone can be offline while a quick match gathers. */
   quickGraceMs: number;
-  /** Longest pause, so a host who has gone cannot leave everyone waiting. */
+  /** Longest single pause, so a host who has gone cannot leave everyone waiting. */
   pauseMs: number;
+  /** How many pauses one game may have. */
+  maxPauses: number;
+  /** How long after a pause ends before the next one may start. */
+  pauseCooldownMs: number;
   /** How long a room survives with nobody connected. */
   emptyRoomMs: number;
+  /** How long a lobby may sit with nothing happening before it closes. */
+  lobbyIdleMs: number;
+  /** The longest a room may live, however busy it is. */
+  maxRoomMs: number;
+  /** How long the host may be offline mid-game before someone else takes over. */
+  hostTransferMs: number;
   /** Multiplies animation and bot delays. Tests use 0. */
   pace: number;
   maxRooms: number;
+  /** Connections from one address at once. */
   maxConnectionsPerIp: number;
+  /** Connections from everywhere at once. */
+  maxConnections: number;
+  /** Viewers across every room at once. */
+  maxViewersTotal: number;
   /** Rooms created or joined per IP address each minute. */
   entriesPerMinute: number;
+  /**
+   * How long a shutdown waits for rooms to empty before closing anyway.
+   * 0 closes at once.
+   */
+  drainMs: number;
   /** Where the leaderboard is kept, or ':memory:' to forget it on restart. */
   dataFile: string;
+  /**
+   * Secret for hashing leaderboard player ids with HMAC. Without it a plain
+   * hash is used. Setting or changing it orphans existing rows, because the
+   * same player then hashes differently.
+   */
+  leaderboardSecret: string | undefined;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -48,24 +74,42 @@ export const DEFAULT_CONFIG: Config = {
   quickStartMs: 10_000,
   quickGraceMs: 5_000,
   pauseMs: 10 * 60_000,
+  maxPauses: 3,
+  pauseCooldownMs: 60_000,
   emptyRoomMs: 5 * 60_000,
+  lobbyIdleMs: 30 * 60_000,
+  maxRoomMs: 6 * 60 * 60_000,
+  hostTransferMs: 60_000,
   pace: 1,
   maxRooms: 2000,
   maxConnectionsPerIp: 30,
+  maxConnections: 10_000,
+  maxViewersTotal: 5_000,
   entriesPerMinute: 20,
+  drainMs: 30_000,
   // So that tests write nothing. `readConfig` names the real file.
   dataFile: ':memory:',
+  leaderboardSecret: undefined,
 };
 
 const DATA_FILE = join(import.meta.dirname, '../data/ludo.db');
 
-function number(env: Env, key: string, fallback: number): number {
+/** A whole number in range, written plainly: no decimals, signs, or exponents. */
+function integer(env: Env, key: string, fallback: number, min: number, max: number): number {
   const text = env[key];
   if (text === undefined || text === '') return fallback;
-  const value = Number(text);
-  if (!Number.isFinite(value) || value < 0) throw new Error(`${key} must be a positive number`);
+  if (!/^\d+$/.test(text.trim())) throw new Error(`${key} must be a whole number`);
+  const value = Number(text.trim());
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`${key} must be between ${min} and ${max}`);
+  }
   return value;
 }
+
+const DAY_MS = 24 * 60 * 60_000;
+/** A duration in milliseconds. 0 is allowed where it means "at once" or "never waits". */
+const duration = (env: Env, key: string, fallback: number) =>
+  integer(env, key, fallback, 0, DAY_MS);
 
 function flag(env: Env, key: string): boolean {
   const text = env[key] || '0';
@@ -74,21 +118,72 @@ function flag(env: Env, key: string): boolean {
 }
 
 export function readConfig(env: Env): Config {
-  const origins = env.WEB_ORIGINS
-    ? // Parsing catches typos, and drops trailing slashes that browsers never send.
-      new Set(env.WEB_ORIGINS.split(',').map((o) => new URL(o.trim()).origin))
-    : null;
+  let origins: ReadonlySet<string> | null = null;
+  if (env.WEB_ORIGINS) {
+    // Parsing catches typos, and drops trailing slashes that browsers never send.
+    // Pages served from this same address are always allowed, listed or not.
+    origins = new Set(
+      env.WEB_ORIGINS.split(',').map((origin) => {
+        const text = origin.trim();
+        if (!text || !URL.canParse(text)) {
+          throw new Error(`WEB_ORIGINS must be a comma-separated list of origins, not "${text}"`);
+        }
+        return new URL(text).origin;
+      }),
+    );
+  }
+  const paceText = env.PACE;
+  let pace = DEFAULT_CONFIG.pace;
+  if (paceText !== undefined && paceText !== '') {
+    if (!/^\d+(\.\d+)?$/.test(paceText.trim())) throw new Error('PACE must be a number');
+    pace = Number(paceText.trim());
+    if (pace > 10) throw new Error('PACE must be between 0 and 10');
+  }
+  const secret = env.LEADERBOARD_SECRET?.trim();
   return {
     ...DEFAULT_CONFIG,
-    host: env.HOST || DEFAULT_CONFIG.host,
-    port: number(env, 'PORT', DEFAULT_CONFIG.port),
+    host: env.HOST?.trim() || DEFAULT_CONFIG.host,
+    port: integer(env, 'PORT', DEFAULT_CONFIG.port, 0, 65_535),
     origins,
     trustProxy: flag(env, 'TRUST_PROXY'),
-    turnMs: number(env, 'TURN_MS', DEFAULT_CONFIG.turnMs),
-    offlineTurnMs: number(env, 'OFFLINE_TURN_MS', DEFAULT_CONFIG.offlineTurnMs),
-    quickStartMs: number(env, 'QUICK_START_MS', DEFAULT_CONFIG.quickStartMs),
-    pace: number(env, 'PACE', DEFAULT_CONFIG.pace),
-    entriesPerMinute: number(env, 'ENTRIES_PER_MINUTE', DEFAULT_CONFIG.entriesPerMinute),
+    turnMs: duration(env, 'TURN_MS', DEFAULT_CONFIG.turnMs),
+    offlineTurnMs: duration(env, 'OFFLINE_TURN_MS', DEFAULT_CONFIG.offlineTurnMs),
+    lobbyGraceMs: duration(env, 'LOBBY_GRACE_MS', DEFAULT_CONFIG.lobbyGraceMs),
+    quickStartMs: duration(env, 'QUICK_START_MS', DEFAULT_CONFIG.quickStartMs),
+    quickGraceMs: duration(env, 'QUICK_GRACE_MS', DEFAULT_CONFIG.quickGraceMs),
+    pauseMs: duration(env, 'PAUSE_MS', DEFAULT_CONFIG.pauseMs),
+    maxPauses: integer(env, 'MAX_PAUSES', DEFAULT_CONFIG.maxPauses, 0, 100),
+    pauseCooldownMs: duration(env, 'PAUSE_COOLDOWN_MS', DEFAULT_CONFIG.pauseCooldownMs),
+    emptyRoomMs: duration(env, 'EMPTY_ROOM_MS', DEFAULT_CONFIG.emptyRoomMs),
+    lobbyIdleMs: duration(env, 'LOBBY_IDLE_MS', DEFAULT_CONFIG.lobbyIdleMs),
+    maxRoomMs: integer(env, 'MAX_ROOM_MS', DEFAULT_CONFIG.maxRoomMs, 0, 7 * DAY_MS),
+    hostTransferMs: duration(env, 'HOST_TRANSFER_MS', DEFAULT_CONFIG.hostTransferMs),
+    pace,
+    maxRooms: integer(env, 'MAX_ROOMS', DEFAULT_CONFIG.maxRooms, 1, 1_000_000),
+    maxConnectionsPerIp: integer(
+      env,
+      'CONNECTIONS_PER_IP',
+      DEFAULT_CONFIG.maxConnectionsPerIp,
+      1,
+      1_000_000,
+    ),
+    maxConnections: integer(env, 'MAX_CONNECTIONS', DEFAULT_CONFIG.maxConnections, 1, 1_000_000),
+    maxViewersTotal: integer(
+      env,
+      'MAX_VIEWERS_TOTAL',
+      DEFAULT_CONFIG.maxViewersTotal,
+      0,
+      1_000_000,
+    ),
+    entriesPerMinute: integer(
+      env,
+      'ENTRIES_PER_MINUTE',
+      DEFAULT_CONFIG.entriesPerMinute,
+      1,
+      1_000_000,
+    ),
+    drainMs: duration(env, 'DRAIN_MS', DEFAULT_CONFIG.drainMs),
     dataFile: env.DATA_FILE || DATA_FILE,
+    leaderboardSecret: secret || undefined,
   };
 }

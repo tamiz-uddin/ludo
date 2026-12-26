@@ -1,54 +1,145 @@
 import { chooseQuickMove } from '@ludo/ai';
 import type { Chances, Level } from '@ludo/ai';
+import { legalMoves } from '@ludo/engine';
 import type { GameState } from '@ludo/engine';
 import type { BotReply, BotRequest } from './bot.worker.ts';
 
+/** A bot move is never worth freezing a turn for longer than this. */
+const THINK_TIMEOUT_MS = 2000;
+const ESTIMATE_TIMEOUT_MS = 10_000;
+
 let worker: Worker | null = null;
 let broken = false;
+/** One retry after a worker failure; a second failure means the fallback plays for good. */
+let failures = 0;
 let nextId = 1;
-const waiting = new Map<number, { resolve: (reply: BotReply) => void; giveUp: () => void }>();
 
-function getWorker(): Worker {
+interface Job {
+  request: BotRequest;
+  /** Moves matter now; chances are only a display. Lower goes first. */
+  priority: number;
+  resolve: (reply: BotReply) => void;
+  giveUp: () => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const queue: Job[] = [];
+let active: Job | null = null;
+
+function fallbackMove(state: GameState): number {
+  try {
+    return chooseQuickMove(state);
+  } catch {
+    return legalMoves(state)[0]?.token ?? 0;
+  }
+}
+
+function settle(job: Job, reply: BotReply | null) {
+  clearTimeout(job.timer);
+  const at = queue.indexOf(job);
+  if (at >= 0) queue.splice(at, 1);
+  if (active === job) active = null;
+  if (reply && !reply.error) job.resolve(reply);
+  else job.giveUp();
+  dispatch();
+}
+
+function failWorker(reason: string) {
+  failures++;
+  if (failures > 1) broken = true;
+  console.warn(
+    broken
+      ? 'The bot worker failed again, so bots will play at medium level.'
+      : 'The bot worker failed; it will be retried once.',
+    reason,
+  );
+  worker?.terminate();
+  worker = null;
+  const stranded = [...(active ? [active] : []), ...queue];
+  active = null;
+  queue.length = 0;
+  for (const job of stranded) {
+    clearTimeout(job.timer);
+    job.giveUp();
+  }
+}
+
+function getWorker(): Worker | null {
   if (worker) return worker;
-  worker = new Worker(new URL('./bot.worker.ts', import.meta.url), { type: 'module' });
+  try {
+    worker = new Worker(new URL('./bot.worker.ts', import.meta.url), { type: 'module' });
+  } catch (error) {
+    failWorker(error instanceof Error ? error.message : String(error));
+    return null;
+  }
   worker.onmessage = ({ data }: MessageEvent<BotReply>) => {
-    waiting.get(data.id)?.resolve(data);
-    waiting.delete(data.id);
+    if (active && data.id === active.request.id) settle(active, data);
+    // A late reply to a job that already timed out is ignored.
   };
+  worker.onmessageerror = () => failWorker('A bot reply could not be read.');
   // Without this, a worker that fails to load would leave the game waiting forever.
   // The simple bot is quick enough to run here without holding up the animation.
-  worker.onerror = (event) => {
-    console.warn('The bot worker failed, so bots will play at medium level.', event.message);
-    broken = true;
-    worker?.terminate();
-    worker = null;
-    for (const { giveUp } of waiting.values()) giveUp();
-    waiting.clear();
-  };
+  worker.onerror = (event) => failWorker(event.message);
   return worker;
+}
+
+/** Send the most urgent waiting job, if the worker is free. */
+function dispatch() {
+  if (active || queue.length === 0 || broken) return;
+  queue.sort((a, b) => a.priority - b.priority || a.request.id - b.request.id);
+  const job = queue.shift()!;
+  const target = getWorker();
+  if (!target) {
+    // Creation failed and stranded jobs were settled by failWorker; this one too.
+    clearTimeout(job.timer);
+    job.giveUp();
+    return;
+  }
+  active = job;
+  try {
+    target.postMessage(job.request);
+  } catch (error) {
+    active = null;
+    failWorker(error instanceof Error ? error.message : String(error));
+    clearTimeout(job.timer);
+    job.giveUp();
+  }
 }
 
 /** Ask the background thread, so the board keeps moving. Settles for `fallback` if it cannot run. */
 function ask<T>(
   request: Omit<BotRequest, 'id'>,
-  read: (reply: BotReply) => T,
+  priority: number,
+  timeoutMs: number,
+  read: (reply: BotReply) => T | undefined,
   fallback: () => T,
 ): Promise<T> {
   if (broken) return Promise.resolve(fallback());
-  const id = nextId++;
   return new Promise((resolve) => {
-    waiting.set(id, {
-      resolve: (reply) => resolve(read(reply)),
+    const job: Job = {
+      request: { ...request, id: nextId++ },
+      priority,
+      resolve: (reply) => resolve(read(reply) ?? fallback()),
       giveUp: () => resolve(fallback()),
-    });
-    getWorker().postMessage({ ...request, id } satisfies BotRequest);
+      timer: setTimeout(() => {
+        // A worker stuck on this job would block every later one, so replace it before
+        // settling, or the next job would be sent to the stuck worker and stranded.
+        if (active === job && worker) {
+          worker.terminate();
+          worker = null;
+        }
+        settle(job, null);
+      }, timeoutMs),
+    };
+    queue.push(job);
+    dispatch();
   });
 }
 
-/** Choose a bot's move. */
+/** Choose a bot's move, within two seconds or with the quick bot here. */
 export const think = (state: GameState, level: Level): Promise<number> =>
-  ask({ state, level }, (reply) => reply.token!, () => chooseQuickMove(state));
+  ask({ state, level }, 0, THINK_TIMEOUT_MS, (reply) => reply.token, () => fallbackMove(state));
 
-/** Estimate everyone's chances, or null if nothing here can. */
+/** Estimate everyone's chances, or null if nothing here can. Moves are answered first. */
 export const estimate = (state: GameState): Promise<Chances | null> =>
-  ask({ state }, (reply) => reply.chances ?? null, () => null);
+  ask({ state }, 1, ESTIMATE_TIMEOUT_MS, (reply) => reply.chances ?? null, () => null);

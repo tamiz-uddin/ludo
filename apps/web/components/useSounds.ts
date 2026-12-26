@@ -2,7 +2,15 @@ import { boardOf } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
 import { useEffect } from 'react';
 import { useSettings } from '../lib/settings.ts';
-import { captureSound, moveSound, play, rollSound, stopClip, unlockSound } from '../lib/sound.ts';
+import {
+  captureSound,
+  moveSound,
+  play,
+  rollSound,
+  stopAllSounds,
+  stopClip,
+  unlockSound,
+} from '../lib/sound.ts';
 import { useGame } from '../lib/store.ts';
 
 /** Sounds for results. The die and tokens make their own while they move. */
@@ -12,8 +20,9 @@ export function useSounds() {
     window.addEventListener('keydown', unlockSound);
     /** How often each player has been captured this game. */
     const captured = new Map<Color, number>();
-    const stopSettings = useSettings.subscribe(({ sound }) => {
-      if (!sound) stopClip();
+    const stopSettings = useSettings.subscribe(({ sound, volume }) => {
+      // Muting stops scheduled sounds too, not just the recording that is playing.
+      if (!sound || volume === 0) stopAllSounds();
     });
     const stop = useGame.subscribe((state, before) => {
       const { game } = state;

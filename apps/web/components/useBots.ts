@@ -1,3 +1,4 @@
+import { chooseQuickMove } from '@ludo/ai';
 import { useEffect } from 'react';
 import { think } from '../lib/bots.ts';
 import { botFor, useGame } from '../lib/store.ts';
@@ -25,10 +26,15 @@ export function useBots() {
         if (!cancelled) useGame.getState().roll('bot');
         return;
       }
-      const [token] = await Promise.all([think(game, level), pause()]);
+      let token: number;
+      try {
+        [token] = await Promise.all([think(game, level), pause()]);
+      } catch {
+        token = chooseQuickMove(game);
+      }
       if (!cancelled) useGame.getState().move(token, 'bot');
     };
-    void act();
+    void act().catch(() => {});
     return () => {
       cancelled = true;
     };

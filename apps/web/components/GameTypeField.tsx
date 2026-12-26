@@ -15,17 +15,20 @@ export function GameTypeField({
   value,
   onChange,
   types = ALL,
+  name = 'game-type',
 }: {
   value: GameType;
   onChange: (type: GameType) => void;
   /** The types to offer. */
   types?: readonly GameType[];
+  name?: string;
 }) {
   return (
     <div>
       <Segmented
         label="Game type"
-        name="game-type"
+        visibleLabel
+        name={name}
         options={OPTIONS.filter((option) => types.includes(option.value))}
         value={value}
         onChange={onChange}

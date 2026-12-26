@@ -7,7 +7,8 @@ import { rollDie } from './dice.ts';
 import { layoutFor } from './layout.ts';
 import type { BoardLayout } from './layout.ts';
 import { PLAYER_STYLE } from './players.ts';
-import type { Genders, Names, Seats } from './players.ts';
+import type { Names, PhotoPrefs, Seats } from './players.ts';
+import { isPhotoPreference, photoPreferenceForGender } from './profile.ts';
 import type { SavedGame } from './saved.ts';
 
 /**
@@ -52,7 +53,9 @@ export interface RemoteSync {
   game: GameState;
   names: Names;
   seats: Seats;
-  genders: Genders;
+  photoPrefs: PhotoPrefs;
+  /** @deprecated Legacy syncs sent genders instead; they are migrated to photoPrefs. */
+  genders?: Partial<Record<Color, string>>;
   /** The same for everyone in the room. See `starFor`. */
   deal: number;
   inControl: boolean;
@@ -68,7 +71,7 @@ interface GameStore {
   seats: Seats;
   /** People on this device whose turns a bot is playing for now. Online, the room says who. */
   away: readonly Color[];
-  genders: Genders;
+  photoPrefs: PhotoPrefs;
   /** Picks which photos this game uses, so they vary from game to game. */
   deal: number;
   remote: Remote | null;
@@ -77,7 +80,7 @@ interface GameStore {
   face: number;
   message: string;
   /** The colours in `seats` are the ones in play. */
-  start: (seats: Seats, names: Names, rules: Partial<Rules>, genders?: Genders) => void;
+  start: (seats: Seats, names: Names, rules: Partial<Rules>, photoPrefs?: PhotoPrefs) => void;
   rematch: () => void;
   leave: () => void;
   /** Let a bot play for a person on this device, or give them back control. */
@@ -188,7 +191,26 @@ function replay(game: GameState, update: GameUpdate): Pending | null {
   }
 }
 
-export const DEFAULT_GENDERS: Genders = perColor(() => 'man');
+export const DEFAULT_PHOTO_PREFS: PhotoPrefs = perColor(() => 'actresses');
+/** @deprecated Use `DEFAULT_PHOTO_PREFS`. */
+export const DEFAULT_GENDERS: PhotoPrefs = DEFAULT_PHOTO_PREFS;
+
+/**
+ * Fill in a full set of photo preferences from whatever was saved or sent: a current preference
+ * wins, a legacy gender ('man'/'woman') migrates, anything damaged falls back to the default.
+ */
+export function normalizePhotoPrefs(
+  prefs?: Partial<Record<Color, unknown>> | null,
+  legacy?: Partial<Record<Color, unknown>> | null,
+): PhotoPrefs {
+  return perColor((color) => {
+    const pref = prefs?.[color];
+    if (isPhotoPreference(pref)) return pref;
+    const gender = legacy?.[color] ?? pref;
+    if (gender === 'man' || gender === 'woman') return photoPreferenceForGender(gender);
+    return DEFAULT_PHOTO_PREFS[color];
+  });
+}
 const newDeal = () => Math.floor(Math.random() * 100_000);
 
 export const useGame = create<GameStore>((set, get) => ({
@@ -196,20 +218,20 @@ export const useGame = create<GameStore>((set, get) => ({
   names: DEFAULT_NAMES,
   seats: {},
   away: [],
-  genders: DEFAULT_GENDERS,
+  photoPrefs: DEFAULT_PHOTO_PREFS,
   deal: 0,
   remote: null,
   pending: null,
   face: 1,
   message: '',
 
-  start: (seats, names, rules, genders = DEFAULT_GENDERS) =>
+  start: (seats, names, rules, photoPrefs) =>
     set({
       game: createGame(Object.keys(seats) as Color[], rules),
       seats,
       away: [],
       names,
-      genders,
+      photoPrefs: normalizePhotoPrefs(photoPrefs),
       deal: newDeal(),
       remote: null,
       pending: null,
@@ -235,7 +257,7 @@ export const useGame = create<GameStore>((set, get) => ({
 
   leave: () => set({ game: null, away: [], remote: null, pending: null, message: '' }),
 
-  restore: ({ game: saved, names, seats, genders = DEFAULT_GENDERS, deal = 0 }) => {
+  restore: ({ game: saved, names, seats, photoPrefs, genders, deal = 0 }) => {
     // A game saved by an older version may lack newer fields.
     const fresh = createGame(saved.players, saved.rules, saved.board);
     const game: GameState = {
@@ -251,10 +273,10 @@ export const useGame = create<GameStore>((set, get) => ({
     };
     set({
       game,
-      names,
+      names: { ...DEFAULT_NAMES, ...names },
       seats,
       away: [],
-      genders,
+      photoPrefs: normalizePhotoPrefs(photoPrefs, genders),
       deal,
       remote: null,
       pending: null,
@@ -318,10 +340,36 @@ export const useGame = create<GameStore>((set, get) => ({
     playNext();
   },
 
-  sync: ({ me, seq, game, names, seats, genders, deal, inControl, request }) => {
-    const { remote } = get();
-    const common = { names, seats, genders, deal };
+  sync: ({ me, seq, game, names, seats, photoPrefs, genders, deal, inControl, request }) => {
+    const { remote, pending } = get();
+    const common = { names, seats, photoPrefs: normalizePhotoPrefs(photoPrefs, genders), deal };
     if (remote && remote.me === me && seq <= remote.seq) {
+      // The same seq again is a correction to the state already shown (or being animated
+      // towards), not a reason to jump. An older seq is simply stale.
+      if (seq === remote.seq) {
+        if (pending) {
+          set({
+            ...common,
+            remote: { ...remote, inControl, request },
+            pending: { ...pending, result: { ...pending.result, state: game } },
+          });
+          return;
+        }
+        if (remote.queue.length > 0) {
+          const queue = remote.queue.map((update, i) =>
+            i === remote.queue.length - 1 ? { ...update, game } : update,
+          );
+          set({ ...common, remote: { ...remote, queue, inControl, request } });
+          return;
+        }
+        set({
+          ...common,
+          remote: { ...remote, inControl, request },
+          game,
+          ...(game.die !== null ? { face: game.die } : {}),
+        });
+        return;
+      }
       set({ ...common, remote: { ...remote, inControl, request } });
       return;
     }
@@ -331,6 +379,7 @@ export const useGame = create<GameStore>((set, get) => ({
       game,
       pending: null,
       message: '',
+      ...(game.die !== null ? { face: game.die } : {}),
     });
   },
 
@@ -342,12 +391,19 @@ export const useGame = create<GameStore>((set, get) => ({
     // A hidden tab does not animate, so without this it would fall ever further behind.
     const hidden = typeof document !== 'undefined' && document.hidden;
     if (missedSome || hidden || remote.queue.length >= MAX_QUEUE) {
+      // Skipping the animation should not skip the story: narrate from a replay when this
+      // update follows the shown state, and always leave the die showing the right face.
+      const { game, names } = get();
+      const skipped = !missedSome && game ? replay(game, update) : null;
       set({
         game: update.game,
         remote: { ...next, queue: [] },
         pending: null,
-        message: '',
-        ...(update.action.kind === 'roll' ? { face: update.action.value } : {}),
+        message: skipped ? describe(skipped.result.events, names, update.game) : '',
+        face:
+          update.action.kind === 'roll'
+            ? update.action.value
+            : (update.game.die ?? get().face),
       });
       return;
     }
@@ -364,7 +420,15 @@ function playNext() {
   const pending = replay(game, update);
   if (!pending) {
     const latest = remote.queue.at(-1)!;
-    useGame.setState({ game: latest.game, remote: { ...remote, queue: [] }, pending: null });
+    const { names, face } = useGame.getState();
+    const skipped = replay(game, latest);
+    useGame.setState({
+      game: latest.game,
+      remote: { ...remote, queue: [] },
+      pending: null,
+      message: skipped ? describe(skipped.result.events, names, latest.game) : '',
+      face: latest.action.kind === 'roll' ? latest.action.value : (latest.game.die ?? face),
+    });
     return;
   }
   useGame.setState({
@@ -374,12 +438,20 @@ function playNext() {
   });
 }
 
+let latestAsk = 0;
+
 /** Block further input until the server answers. An accepted request also sends an update. */
 function ask(answer: Promise<unknown>) {
+  const id = ++latestAsk;
   const setAsking = (asking: boolean) => {
     const { remote } = useGame.getState();
     if (remote) useGame.setState({ remote: { ...remote, asking } });
   };
   setAsking(true);
-  void answer.finally(() => setAsking(false));
+  // Only the newest request may lift the lock: an older one settling late (or rejecting)
+  // must not unlock input a newer request is still waiting on.
+  const settle = () => {
+    if (id === latestAsk) setAsking(false);
+  };
+  void answer.then(settle, settle);
 }

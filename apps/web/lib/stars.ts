@@ -1,5 +1,5 @@
 import type { Color } from '@ludo/engine';
-import type { Gender } from '@ludo/protocol';
+import type { Gender, PhotoPreference } from '@ludo/protocol';
 import { PHOTOS } from './photos.ts';
 
 /** Where the photos come from. Each capture moves a player to another one. See `starFor`. */
@@ -22,7 +22,8 @@ export type Region = (typeof REGIONS)[number];
 export interface Photo {
   /** A square picture under `public/board`. */
   readonly file: string;
-  readonly region: Region;
+  /** Where the photo comes from, or 'No photos' for the plain placeholder. */
+  readonly region: Region | 'No photos';
   /** Who the photo shows. */
   readonly gender: Gender;
   readonly name?: string;
@@ -55,24 +56,48 @@ function shuffled<T>(items: readonly T[], seed: number): T[] {
   return result;
 }
 
+/** The plain yard for a player who wants no photos. Shape-compatible with a real photo. */
+export const NO_PHOTO: Photo = { file: 'none.svg', region: 'No photos', gender: 'woman' };
+
+/** Recent answers, so a board redraw does not reshuffle the same yard again and again. */
+const remembered = new Map<string, Photo>();
+const REMEMBERED_MAX = 512;
+
 /**
- * The photo in a player's yard. Men see actresses and women see actors. Everyone starts in
- * Bangladesh. `deal` is new for each game, and decides which stars are in it and the order of the
- * other regions. After the last region they start again at the first, with another photo.
+ * The photo in a player's yard. 'actresses' shows women, 'actors' shows men, 'none' shows a plain
+ * placeholder. Everyone starts in Bangladesh. `deal` is new for each game, and decides which stars
+ * are in it and the order of the other regions. After the last region they start again at the
+ * first, with another photo.
  */
-export function starFor(color: Color, gender: Gender, captures: number, deal: number): Photo {
-  const shown: Gender = gender === 'man' ? 'woman' : 'man';
+export function starFor(
+  color: Color,
+  preference: PhotoPreference,
+  captures: number,
+  deal: number,
+): Photo {
+  if (preference === 'none') return NO_PHOTO;
+  const key = `${color}|${preference}|${captures}|${deal}`;
+  const cached = remembered.get(key);
+  if (cached) return cached;
+  const shown: Gender = preference === 'actresses' ? 'woman' : 'man';
   const [first, ...others] = REGIONS;
   // A region without photos is skipped, so the game still works if some are removed.
   const stages = [first, ...shuffled(others, deal)]
     .map((region) => PHOTOS.filter((photo) => photo.region === region && photo.gender === shown))
     .filter((photos) => photos.length > 0);
-  if (stages.length === 0) return PHOTOS[ORDER[color] % PHOTOS.length]!;
-  const step = captures % stages.length;
-  const apart = ORDER[color] < PER_REGION ? 0 : Math.floor((stages.length - 1) / 2);
-  // Everyone starts in the first region, which has enough stars for six.
-  const stage = step === 0 ? 0 : ((step - 1 + apart) % (stages.length - 1)) + 1;
-  const round = Math.floor(captures / stages.length);
-  const photos = shuffled(stages[stage]!, deal * 31 + stage);
-  return photos[(ORDER[color] + round) % photos.length]!;
+  let photo: Photo;
+  if (stages.length === 0) {
+    photo = PHOTOS[ORDER[color] % PHOTOS.length]!;
+  } else {
+    const step = captures % stages.length;
+    const apart = ORDER[color] < PER_REGION ? 0 : Math.floor((stages.length - 1) / 2);
+    // Everyone starts in the first region, which has enough stars for six.
+    const stage = step === 0 ? 0 : ((step - 1 + apart) % (stages.length - 1)) + 1;
+    const round = Math.floor(captures / stages.length);
+    const photos = shuffled(stages[stage]!, deal * 31 + stage);
+    photo = photos[(ORDER[color] + round) % photos.length]!;
+  }
+  if (remembered.size >= REMEMBERED_MAX) remembered.clear();
+  remembered.set(key, photo);
+  return photo;
 }

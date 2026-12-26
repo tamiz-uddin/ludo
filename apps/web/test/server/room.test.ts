@@ -13,6 +13,7 @@ function setup(...dice: number[]) {
   const updates: GameUpdate[] = [];
   const removed: Color[] = [];
   const said: ChatMessage[] = [];
+  const system: string[] = [];
   let last: RoomView | undefined;
   const onClosed = vi.fn();
   const onViewersDone = vi.fn();
@@ -28,11 +29,12 @@ function setup(...dice: number[]) {
     onViewersDone,
     onWon,
     onClosed,
+    onSystemMessage: (message) => system.push(message.text),
   });
   room.join('A');
   room.join('B');
   const seat = (color: Color) => room.view().seats.find((s) => s.color === color);
-  return { room, updates, removed, said, onClosed, onViewersDone, onWon, seat, lastState: () => last! };
+  return { room, updates, removed, said, system, onClosed, onViewersDone, onWon, seat, lastState: () => last! };
 }
 
 function refused(code: string, run: () => void) {
@@ -411,15 +413,16 @@ describe('open rooms', () => {
   it('hides a room that is full, playing or without its host', () => {
     const { room } = setup();
     room.setListed('red', true);
+    // The host going away hands the room to someone present, so it stays open.
     room.setConnected('red', false);
-    expect(room.openRoom()).toBeNull();
+    expect(room.openRoom()).toMatchObject({ hostName: 'B' });
     room.setConnected('red', true);
-    room.setBot('red', 'green', 'easy');
-    room.setBot('red', 'blue', 'easy');
+    room.setBot('yellow', 'green', 'easy');
+    room.setBot('yellow', 'blue', 'easy');
     expect(room.openRoom()).toBeNull();
-    room.setBot('red', 'blue', null);
+    room.setBot('yellow', 'blue', null);
     expect(room.openRoom()).not.toBeNull();
-    room.start('red');
+    room.start('yellow');
     expect(room.openRoom()).toBeNull();
     room.close();
   });
@@ -568,6 +571,7 @@ describe('pausing', () => {
     expect(room.view()).toMatchObject({ host: 'yellow', pauseMs });
     vi.advanceTimersByTime(1000);
     room.setPaused('yellow', false);
+    vi.advanceTimersByTime(DEFAULT_CONFIG.pauseCooldownMs);
     room.setPaused('yellow', true);
     vi.advanceTimersByTime(pauseMs);
     expect(room.view().pauseMs).toBeNull();
@@ -598,7 +602,7 @@ describe('results for the leaderboard', () => {
       onClosed: () => {},
     };
     const room = new Room('ABCDE', { ...DEFAULT_RULES, teams }, DEFAULT_CONFIG, hooks);
-    for (const name of ['A', 'B', 'C']) room.join(name, 'man', `id-${name}`);
+    for (const name of ['A', 'B', 'C']) room.join(name, 'actresses', `id-${name}`);
     room.setBot('red', 'blue', 'easy');
     room.start('red');
     const inside = room as unknown as { game: GameState };
@@ -612,6 +616,7 @@ describe('results for the leaderboard', () => {
         yellow: teams ? [home, home, home, home] : tokens.yellow,
       },
       ranking: teams ? ['yellow'] : [],
+      rolls: { ...inside.game.rolls, red: 12, yellow: 11 },
     };
     const win = () => {
       room.play('red', room.view().seq, { kind: 'roll' });
@@ -641,11 +646,11 @@ describe('results for the leaderboard', () => {
     expect(onWon.mock.calls[0]![0]).toContainEqual(outcome('B', false));
   });
 
-  it('give nobody a win that a bot finished for them', () => {
+  it('do not count a match a bot finished for the winner', () => {
     const { room, onWon } = nearlyWon();
     room.handOver('red');
     vi.advanceTimersByTime(turnMs);
-    expect(onWon.mock.calls[0]![0]).toContainEqual(outcome('A', false));
+    expect(onWon).not.toHaveBeenCalled();
   });
 
   it('give both partners the win', () => {
@@ -667,5 +672,182 @@ describe('chat', () => {
     expect(said).toHaveLength(60);
     expect(room.history).toHaveLength(50);
     expect(room.history.at(-1)).toEqual({ id: 60, color: 'red', name: 'A', text: 'Message 60' });
+  });
+});
+
+describe('host transfer', () => {
+  it('passes the host role on at once in the lobby, and returning does not reclaim it', () => {
+    const { room } = setup();
+    room.setConnected('red', false);
+    expect(room.view().host).toBe('yellow');
+    room.setConnected('red', true);
+    expect(room.view().host).toBe('yellow');
+    refused('NOT_HOST', () => room.start('red'));
+    room.start('yellow');
+  });
+
+  it('passes the host role on at once when the game is over', () => {
+    const { room } = setup();
+    room.start('red');
+    const inside = room as unknown as { game: GameState };
+    inside.game = { ...inside.game, phase: 'over', ranking: ['red', 'yellow'] };
+    room.setConnected('red', false);
+    expect(room.view().host).toBe('yellow');
+    room.toLobby('yellow');
+    expect(room.view().game).toBeNull();
+  });
+
+  it('waits a while mid-game, in case the host is only reconnecting', () => {
+    const { room } = setup();
+    room.start('red');
+    room.setConnected('red', false);
+    vi.advanceTimersByTime(DEFAULT_CONFIG.hostTransferMs - 1);
+    expect(room.view().host).toBe('red');
+    room.setConnected('red', true);
+    vi.advanceTimersByTime(DEFAULT_CONFIG.hostTransferMs);
+    expect(room.view().host).toBe('red');
+    room.setConnected('red', false);
+    vi.advanceTimersByTime(DEFAULT_CONFIG.hostTransferMs);
+    expect(room.view().host).toBe('yellow');
+  });
+});
+
+describe('pause budget', () => {
+  it('allows only so many pauses, with a rest between them', () => {
+    const { room } = setup();
+    room.start('red');
+    for (let i = 0; i < DEFAULT_CONFIG.maxPauses; i++) {
+      room.setPaused('red', true);
+      room.setPaused('red', false);
+      if (i === 0) refused('NOT_ALLOWED', () => room.setPaused('red', true));
+      vi.advanceTimersByTime(DEFAULT_CONFIG.pauseCooldownMs);
+    }
+    refused('NOT_ALLOWED', () => room.setPaused('red', true));
+  });
+});
+
+describe('chat safety', () => {
+  it('stars out abusive words, in any room', () => {
+    const { room, said } = setup();
+    room.say('red', 'well played, you khanki');
+    expect(said[0]!.text).toBe('well played, you ******');
+    room.say('yellow', 'a classy move');
+    expect(said[1]!.text).toBe('a classy move');
+  });
+
+  it('mutes a seat after two different reporters, and tells the room', () => {
+    const { room, system } = setup();
+    room.join('C');
+    room.join('D');
+    room.report('yellow', 'green');
+    room.say('green', 'still here');
+    room.report('yellow', 'green'); // The same reporter twice is still one.
+    room.say('green', 'still here');
+    room.report('blue', 'green');
+    refused('NOT_ALLOWED', () => room.say('green', 'hello?'));
+    refused('NOT_ALLOWED', () => room.react('green', '🔥'));
+    expect(system).toEqual(['C has been muted in chat after being reported.']);
+  });
+
+  it('lets the host mute alone, and refuses self and bot reports', () => {
+    const { room } = setup();
+    room.setBot('red', 'blue', 'easy');
+    refused('NOT_ALLOWED', () => room.report('red', 'red'));
+    refused('NOT_ALLOWED', () => room.report('red', 'blue'));
+    refused('NOT_ALLOWED', () => room.report('red', 'green'));
+    room.report('red', 'yellow');
+    refused('NOT_ALLOWED', () => room.say('yellow', 'hello?'));
+  });
+
+  it('refuses abusive and reserved names', () => {
+    const { room } = setup();
+    refused('INVALID', () => room.join('fuckface'));
+    refused('INVALID', () => room.join('Admin'));
+    refused('INVALID', () => room.join('ludo official'));
+    room.join('Modesto');
+  });
+});
+
+describe('counted matches', () => {
+  /** Red is one step from winning; `identified` says who has a leaderboard id. */
+  function nearlyWon(identified: boolean[], rolls = 23) {
+    const onWon = vi.fn();
+    const room = new Room('ABCDE', DEFAULT_RULES, DEFAULT_CONFIG, {
+      rollDie: () => 1,
+      onState: () => {},
+      onUpdate: () => {},
+      onMessage: () => {},
+      onReaction: () => {},
+      onSwapped: () => {},
+      onRemoved: () => {},
+      onViewersDone: () => {},
+      onWon,
+      onClosed: () => {},
+    });
+    room.join('A', 'actresses', identified[0] ? 'id-A' : undefined);
+    room.join('B', 'actors', identified[1] ? 'id-B' : undefined);
+    room.start('red');
+    const inside = room as unknown as { game: GameState };
+    const { home } = BOARDS[4];
+    inside.game = {
+      ...inside.game,
+      tokens: { ...inside.game.tokens, red: [home, home, home, home - 1] },
+      rolls: { ...inside.game.rolls, red: rolls },
+    };
+    const win = () => {
+      room.play('red', room.view().seq, { kind: 'roll' });
+      room.play('red', room.view().seq, { kind: 'move', token: 3 });
+    };
+    return { room, onWon, win };
+  }
+
+  it('need every human identified', () => {
+    const { onWon, win } = nearlyWon([true, false]);
+    win();
+    expect(onWon).not.toHaveBeenCalled();
+  });
+
+  it('need enough rolls to be a real contest', () => {
+    const { onWon, win } = nearlyWon([true, true], 5);
+    win();
+    expect(onWon).not.toHaveBeenCalled();
+  });
+
+  it('count when everyone is identified and the game was real', () => {
+    const { onWon, win } = nearlyWon([true, true]);
+    win();
+    expect(onWon).toHaveBeenCalledExactlyOnceWith([
+      { player: 'id-A', name: 'A', won: true },
+      { player: 'id-B', name: 'B', won: false },
+    ]);
+  });
+});
+
+describe('room lifetime', () => {
+  it('closes a lobby nobody is using', () => {
+    const { room, onClosed } = setup();
+    vi.advanceTimersByTime(DEFAULT_CONFIG.lobbyIdleMs - 1);
+    expect(onClosed).not.toHaveBeenCalled();
+    room.say('red', 'anyone there?');
+    vi.advanceTimersByTime(DEFAULT_CONFIG.lobbyIdleMs - 1);
+    expect(onClosed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onClosed).toHaveBeenCalledOnce();
+  });
+
+  it('summarises itself for someone deciding whether to join', () => {
+    const { room } = setup();
+    expect(room.summary()).toMatchObject({
+      code: 'ABCDE',
+      hostName: 'A',
+      board: 4,
+      teams: false,
+      listed: false,
+      phase: 'lobby',
+      seatsTaken: 2,
+      seatsTotal: 4,
+    });
+    room.start('red');
+    expect(room.summary().phase).toBe('playing');
   });
 });

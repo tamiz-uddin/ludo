@@ -14,6 +14,7 @@ import numpy as np
 TOKENS = 4
 YARD = -1
 NONE = -2  # A seat or token that is not in the game.
+MAX_DIE_PROBABILITY = 0.45  # No face of the lively die is likelier than this. See dice.ts.
 HIDDEN, HIDDEN_2 = 64, 32
 
 
@@ -161,7 +162,20 @@ def die_chances(k: Kind, s: State, counts):
 
     weight = 1 + captures * capture_luck
     weight = weight.at[5].set((weight[5] + six_luck) * 0.4 ** s.sixes.astype(jnp.float32))
-    return jnp.where(s.lively, weight / weight.sum(), 1 / 6)
+    return jnp.where(s.lively, cap_chances(weight / weight.sum()), 1 / 6)
+
+
+def cap_chances(chances):
+    """Cap every face at MAX_DIE_PROBABILITY, sharing the excess between the rest in proportion
+    to their chances, as capChances in dice.ts. Unrolled: each pass fixes at least one more
+    face at the cap, and a pass with no excess changes nothing, so six passes always settle."""
+    capped = chances
+    for _ in range(6):
+        excess = jnp.maximum(capped - MAX_DIE_PROBABILITY, 0).sum()
+        free = jnp.where(capped < MAX_DIE_PROBABILITY, capped, 0).sum()
+        share = jnp.where(free > 0, excess * capped / jnp.where(free > 0, free, 1.0), excess / 6)
+        capped = jnp.where(capped >= MAX_DIE_PROBABILITY, MAX_DIE_PROBABILITY, capped + share)
+    return capped
 
 
 def next_seat(k: Kind, s: State):
@@ -244,20 +258,89 @@ def random_weights(k: Kind, key) -> Weights:
 
 
 def capture_risk(k: Kind, s: State, counts):
-    """[seats, 4] rough chance that an opponent captures this token on their next turn."""
-    at = squares(k, s.tokens)
+    """[seats, 4] rough chance that an opponent captures this token before its owner's next turn.
+
+    This mirrors captureRisk and attackerChances in src/evaluate.ts. One opponent's tokens
+    share that opponent's one roll, so what counts is the set of faces that capture, not how
+    many tokens could: a locked pair needs an even roll and goes half as far, a third token
+    on its square is free and moves alone, a pair of your own falls only to an opposing pair,
+    and a token in the yard joins in only by a six to its start square and then the exact
+    bonus roll, once per colour. Faces past 6 need a bonus chain, counted roughly.
+    """
     seat = jnp.arange(k.seats)
-    exposed = ~safe_squares(k)[at] & (jnp.take_along_axis(counts, at, 1) < 2)
+    safe = safe_squares(k)
+    at = squares(k, s.tokens)
+    # How many of this token's side stand here: partners defend together, so a pair of them
+    # is a pair too. Without blocks nobody may land on a pair at all.
+    own_pair = jnp.take_along_axis(counts, at, 1) >= 2
+    exposed = (s.tokens >= 0) & (s.tokens <= k.last) & ~safe[at] & ~(own_pair & ~s.blocks)
+
+    # Whose tokens each opponent moves on their turn: their own, or their partner's once
+    # they have finished. A finished opponent in a solo game gets no turn at all.
+    done = finished(k, s.tokens)
+    mover_seat = jnp.where(done, (seat + 2) % 4, seat) if k.teams else seat
+    mover_tokens = s.tokens[mover_seat]
+    mover_at = square_of(k, mover_seat[:, None], mover_tokens)
+    on_ring = (mover_tokens >= 0) & (mover_tokens <= k.last)
+    in_yard = (mover_tokens == YARD).any(1)
+    # [attacker, square] how many of the mover's tokens stand there, grouped as they move.
+    grouped = ((mover_at[:, :, None] == jnp.arange(k.ring)) & on_ring[:, :, None]).sum(1)
+    # The progress a token of this mover on each square must have; past the end of its path
+    # it turns into its home column, so a square just past its own start is out of reach.
+    progress = (jnp.arange(k.ring)[None, :] - mover_seat[:, None] * 13) % k.ring
+
+    # [victim seat, victim token, attacker, distance] the group that many squares behind.
+    distance = jnp.arange(1, 13)
+    behind = (at[:, :, None, None] - distance) % k.ring
+    group = grouped[seat[None, None, :, None], behind]
+    reached = (group > 0) & (progress[seat[None, None, :, None], behind] + distance <= k.last)
+    # A pair on a safe square is not locked: its tokens move alone.
+    locked = s.blocks & ~safe[behind]
+    pairs = jnp.where(locked, group // 2, 0)
+    lone = jnp.where(locked, group % 2, group)
+    # A lone token captures a lone token, within 6 on the roll or 7 to 12 through a bonus
+    # chain; only a pair captures a pair, and a pair goes half the roll, so at most 3.
+    lone_reaches = reached & (lone > 0) & ~own_pair[:, :, None, None]
+    pair_reaches = reached & (pairs > 0)
+    faces = jnp.stack([lone_reaches[:, :, :, die - 1]
+                       | (pair_reaches[:, :, :, die // 2 - 1] if die % 2 == 0 else False)
+                       for die in range(1, 7)], -1)
+    bonus_faces = lone_reaches[:, :, :, 6:]
+
+    # Rough chances of each face for each attacker, as attackerChances: capture faces share
+    # the lively boost, a six gets the yard, wait and owed boosts, and no face passes the
+    # cap, though here the excess is simply dropped rather than shared out again.
+    steps = per_player(k, jnp.maximum(s.tokens, 0).sum(1))
+    others = playing(s)[None, :] & ~jax.vmap(lambda c: side_of(k, c))(seat) & ~done[None, :]
+    lead = jnp.where(others.any(1), jnp.where(others, steps[None, :], -jnp.inf).max(1) - steps, 0)
+    behind_boost = jnp.clip(lead / (2 * k.home), 0, 1)
+    unlucky = jnp.clip(per_player(k, s.lost - s.captures) / 4, -1, 1)
+    capture_boost = 0.8 + 1.6 * behind_boost + 0.7 * unlucky
+    waiting = (mover_tokens == YARD).sum(1)
+    wait = jnp.minimum(s.since, 9)
+    owed = jnp.clip((s.rolls / 6 - s.all_sixes) / 3, -1, 1)
+    six_boost = 0.1 * waiting + 0.022 * wait ** 2 + 0.3 * owed
+    in_a_row = jnp.where(seat == s.current, s.sixes, 0).astype(jnp.float32)
+
+    per_face = capture_boost / jnp.maximum(faces.sum(-1), 1)
+    weight = 1 + faces * per_face[:, :, :, None]
+    weight = weight.at[:, :, :, 5].set((weight[:, :, :, 5] + six_boost) * 0.4 ** in_a_row)
+    chance = jnp.where(s.lively, jnp.minimum(weight / weight.sum(-1, keepdims=True),
+                                             MAX_DIE_PROBABILITY), 1 / 6)
+
+    risk = (faces * chance).sum(-1)
+    # Two rolls in a row: a six to close in, then the capturing face.
+    risk = risk + chance[:, :, :, 5] * ((bonus_faces & ~faces) * chance).sum(-1)
+    # Out of the yard: a six to the start square, then the bonus roll. The start square
+    # itself is safe, so a distance of 0 never counts.
+    from_yard = (at[:, :, None] - mover_seat[None, None, :] * 13) % k.ring
+    yard_roll = jnp.take_along_axis(chance, jnp.clip(from_yard - 1, 0, 5)[:, :, :, None], -1)[:, :, :, 0]
+    risk = risk + jnp.where(in_yard[None, None, :] & ~own_pair[:, :, None]
+                            & (from_yard >= 1) & (from_yard <= 6), chance[:, :, :, 5] * yard_roll, 0)
+
     enemy = ~jax.vmap(lambda c: side_of(k, c))(seat)
-    in_yard = s.tokens == YARD
-    start = jnp.where(in_yard, 0, s.tokens)
-    can_reach = (s.tokens != NONE) & (s.tokens <= k.last)
-    # [victim seat, victim token, attacker seat, attacker token]
-    distance = (at[:, :, None, None] - (seat[:, None] * 13 + start)) % k.ring
-    near = (distance > 0) & (start + distance <= k.last) & can_reach & enemy[:, None, :, None]
-    chance = jnp.where(distance <= 6, jnp.where(in_yard, 1 / 36, 1 / 6),
-                       jnp.where((distance <= 12) & ~in_yard, 1 / 36, 0.0))
-    return jnp.where(exposed, jnp.minimum((near * chance).sum((2, 3)), 1), 0.0)
+    attacker = playing(s)[None, :] & enemy & (True if k.teams else ~done[None, :])
+    return jnp.where(exposed, jnp.minimum((risk * attacker[:, None, :]).sum(-1), 1), 0.0)
 
 
 def inputs(k: Kind, s: State):

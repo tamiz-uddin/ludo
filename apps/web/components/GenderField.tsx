@@ -1,17 +1,6 @@
-import type { Gender } from '@ludo/protocol';
-import { Segmented } from './Segmented.tsx';
-
-const OPTIONS: { value: Gender; label: string }[] = [
-  { value: 'man', label: 'Man' },
-  { value: 'woman', label: 'Woman' },
-];
-
-/** Decides whose photos appear in the player's yard. */
-export function GenderField(props: {
-  label: string;
-  name: string;
-  value: Gender;
-  onChange: (gender: Gender) => void;
-}) {
-  return <Segmented options={OPTIONS} {...props} />;
-}
+/**
+ * @deprecated Yard photos are a photo preference now, not a gender. Use
+ * `PhotoField` from `./PhotoField.tsx`. This shim only keeps old imports
+ * working while they are migrated; do not add new uses.
+ */
+export { PhotoField as GenderField } from './PhotoField.tsx';

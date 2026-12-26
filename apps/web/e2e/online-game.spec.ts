@@ -378,7 +378,7 @@ async function joinWithoutPage(origin: string, code: string, name: string) {
   socket.on('room:state', (room: { game: unknown; seats: { name: string; away: boolean }[] }) => {
     if (room.game && !room.seats.find((s) => s.name === name)?.away) socket.emit('game:away', {}, () => {});
   });
-  const reply = await socket.emitWithAck('room:join', { code, name, gender: 'man' });
+  const reply = await socket.emitWithAck('room:join', { code, name, photos: 'actresses' });
   expect(reply.error).toBeUndefined();
   return socket;
 }

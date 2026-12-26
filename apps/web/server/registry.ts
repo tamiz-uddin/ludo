@@ -1,8 +1,17 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_RULES, SIX_PLAYER_RULES, rollFrom } from '@ludo/engine';
 import type { BoardSize, Color, Rules } from '@ludo/engine';
-import { CODE_ALPHABET, CODE_LENGTH } from '@ludo/protocol';
-import type { ChatMessage, ChatReaction, GameUpdate, Gender, RoomList, RoomView } from '@ludo/protocol';
+import { CODE_ALPHABET, CODE_LENGTH, containsAbuse, isReservedName } from '@ludo/protocol';
+import type {
+  ChatMessage,
+  ChatReaction,
+  ChatSystemMessage,
+  GameUpdate,
+  PhotoPreference,
+  RoomList,
+  RoomSummary,
+  RoomView,
+} from '@ludo/protocol';
 import type { Config } from './config.ts';
 import { RequestError } from './errors.ts';
 import type { Outcome } from './leaderboard.ts';
@@ -18,7 +27,7 @@ const LIST_MS = 1000;
 /** Someone asking for a seat. */
 export interface Person {
   readonly name: string;
-  readonly gender: Gender;
+  readonly photos: PhotoPreference;
   /** See `Outcome`. Without it their matches do not count. */
   readonly player?: string | undefined;
 }
@@ -39,6 +48,13 @@ export interface RegistryHooks {
   /** The person with this token now has another seat. */
   onSeat: (token: string, color: Color) => void;
   onWon: (outcomes: Outcome[]) => void;
+  /** A notice from the server for everyone in a room, such as a chat mute. */
+  onSystemMessage: (code: string, message: ChatSystemMessage) => void;
+  /**
+   * Someone lost their seat without asking to leave, or their room closed.
+   * Their connection must be taken out of the room at once.
+   */
+  onRemoved: (entry: Entry) => void;
 }
 
 /**
@@ -62,15 +78,31 @@ export class Registry {
     return this.rooms.size;
   }
 
+  /** Viewers across every room. */
+  get viewers(): number {
+    let total = 0;
+    for (const room of this.rooms.values()) total += room.viewerCount;
+    return total;
+  }
+
   /** Seat someone with strangers who are waiting, or start waiting. */
-  quick(person: Person, teams = false, board: BoardSize = 4): Entry {
-    const waiting = [...this.rooms.values()].find((room) => room.isGathering(teams, board));
+  quick(
+    person: Person,
+    teams = false,
+    board: BoardSize = 4,
+    tokensToFinish: Rules['tokensToFinish'] = board === 6 ? 2 : 4,
+  ): Entry {
+    checkName(person.name);
+    const waiting = [...this.rooms.values()].find((room) =>
+      room.isGathering(teams, board, tokensToFinish),
+    );
     if (waiting) return this.seat(waiting, person);
     const standard = board === 6 ? SIX_PLAYER_RULES : DEFAULT_RULES;
-    return this.create(person, { ...standard, teams }, { isPublic: true, board });
+    return this.create(person, { ...standard, teams, tokensToFinish }, { isPublic: true, board });
   }
 
   create(person: Person, rules: Rules, options: RoomOptions = {}): Entry {
+    checkName(person.name);
     if (this.rooms.size >= this.config.maxRooms) throw new RequestError('SERVER_BUSY');
     const code = this.newCode();
     const room: Room = new Room(code, rules, this.config, {
@@ -80,20 +112,34 @@ export class Registry {
       onMessage: (message) => this.hooks.onMessage(code, message),
       onReaction: (reaction) => this.hooks.onReaction(code, reaction),
       onSwapped: (a, b) => this.swap(room, a, b),
-      onRemoved: (color) => this.forget(room, color),
+      onRemoved: (color) => this.forget(room, color, true),
       onViewersDone: () => this.hooks.onViewersDone(code),
       onWon: this.hooks.onWon,
+      onSystemMessage: (message) => this.hooks.onSystemMessage(code, message),
       onClosed: () => {
         this.rooms.delete(code);
-        this.forget(room);
+        this.forget(room, undefined, true);
       },
     }, options);
     this.rooms.set(code, room);
-    return this.seat(room, person);
+    try {
+      return this.seat(room, person);
+    } catch (error) {
+      // Never leave an empty room behind for a seat that was refused.
+      this.rooms.delete(code);
+      room.close();
+      throw error;
+    }
   }
 
   join(code: string, person: Person): Entry {
+    checkName(person.name);
     return this.seat(this.room(code), person);
+  }
+
+  /** What a room is, for someone deciding whether to join it. */
+  summary(code: string): RoomSummary {
+    return this.room(code).summary();
   }
 
   /** The room with this code, for someone who only wants to watch. */
@@ -139,7 +185,7 @@ export class Registry {
   }
 
   private seat(room: Room, person: Person): Entry {
-    const color = room.join(person.name, person.gender, person.player);
+    const color = room.join(person.name, person.photos, person.player);
     const entry = { token: randomBytes(32).toString('base64url'), room, color };
     this.entries.set(entry.token, entry);
     return entry;
@@ -153,10 +199,23 @@ export class Registry {
     }
   }
 
-  private forget(room: Room, color?: Color) {
+  /**
+   * Forget seat tokens, telling each holder's connection it is out of the
+   * room when the seat was taken away rather than given up.
+   */
+  private forget(room: Room, color?: Color, notify = false) {
     for (const [token, entry] of this.entries) {
       if (entry.room === room && (color === undefined || entry.color === color)) {
         this.entries.delete(token);
+        if (notify) {
+          try {
+            this.hooks.onRemoved(entry);
+          } catch (error) {
+            console.error(
+              JSON.stringify({ event: 'room_removed_error', code: room.code, error: String(error) }),
+            );
+          }
+        }
       }
     }
   }
@@ -170,4 +229,9 @@ export class Registry {
       if (!this.rooms.has(code)) return code;
     }
   }
+}
+
+/** Names that are abusive, or claim to run the place, are refused outright. */
+function checkName(name: string) {
+  if (containsAbuse(name) || isReservedName(name)) throw new RequestError('INVALID');
 }

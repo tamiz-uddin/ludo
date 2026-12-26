@@ -54,27 +54,101 @@ export function moveSound(after: GameState, { color, token, from, to, pairedWith
 }
 
 let context: AudioContext | null = null;
+/** Everything plays through this, then a limiter, so stacked sounds cannot clip or blare. */
+let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 const recordings = new Map<Clip, AudioBuffer>();
+const loading = new Map<Clip, Promise<void>>();
 let playing: { clip: Clip; source: AudioBufferSourceNode; gain: GainNode } | null = null;
+/** Every scheduled source, so muting can stop sounds that have not happened yet too. */
+const sources = new Set<AudioScheduledSourceNode>();
+
+function track(source: AudioScheduledSourceNode) {
+  sources.add(source);
+  const ended = source.onended;
+  source.onended = (event) => {
+    sources.delete(source);
+    ended?.call(source, event);
+  };
+}
+
+function applyVolume() {
+  if (!master || !context) return;
+  const { sound, volume } = useSettings.getState();
+  master.gain.setTargetAtTime(sound ? volume : 0, context.currentTime, 0.02);
+}
+
+/** Stop every sound, including ones scheduled for a moment from now. */
+export function stopAllSounds() {
+  for (const source of [...sources]) {
+    try {
+      source.stop();
+    } catch {
+      // Already stopped.
+    }
+  }
+  sources.clear();
+  playing = null;
+}
+
+// Muting or turning the volume down takes effect at once, not at the next sound.
+useSettings.subscribe(({ sound, volume }, before) => {
+  if (sound === before.sound && volume === before.volume) return;
+  applyVolume();
+  if (!sound || volume === 0) stopAllSounds();
+});
+
+function resume() {
+  if (!context || context.state === 'running') return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (!useSettings.getState().sound) return;
+  void context.resume().catch(() => {});
+}
 
 /** Browsers only allow sound after a tap or key press, so call this from one. */
 export function unlockSound() {
   if (!useSettings.getState().sound) return;
   if (!context) {
     context = new AudioContext();
-    for (const clip of Object.keys(CLIPS) as Clip[]) void load(context, clip);
+    master = context.createGain();
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -18;
+    limiter.knee.value = 18;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.24;
+    master.connect(limiter).connect(context.destination);
+    applyVolume();
+    // Phones suspend audio when the tab hides or a call comes in; pick it back up on return.
+    context.addEventListener('statechange', resume);
+    document.addEventListener('visibilitychange', resume);
+    // Recordings load lazily, on first need, not all at unlock.
   }
-  if (context.state !== 'running') void context.resume().catch(() => {});
+  resume();
 }
 
-async function load(ctx: AudioContext, clip: Clip) {
-  try {
-    const response = await fetch(CLIPS[clip].url);
-    if (response.ok) recordings.set(clip, await ctx.decodeAudioData(await response.arrayBuffer()));
-  } catch {
-    // Offline or unreadable. `play` uses a plain sound instead.
-  }
+/** Fetch and decode one recording, retrying once; a later need retries again after a failure. */
+function load(ctx: AudioContext, clip: Clip): Promise<void> {
+  const underway = loading.get(clip);
+  if (underway) return underway;
+  const attempt = (async () => {
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        const response = await fetch(CLIPS[clip].url);
+        if (!response.ok) throw new Error(`No recording at ${CLIPS[clip].url}`);
+        recordings.set(clip, await ctx.decodeAudioData(await response.arrayBuffer()));
+        return;
+      } catch {
+        if (tries === 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+    // Offline or unreadable. `play` uses a plain sound instead, and tries loading again next time.
+  })();
+  loading.set(clip, attempt);
+  void attempt.finally(() => {
+    if (loading.get(clip) === attempt) loading.delete(clip);
+  });
+  return attempt;
 }
 
 /** Cut off a recording that is still playing. */
@@ -84,25 +158,36 @@ export function stopClip() {
   playing = null;
   // A short fade avoids a click.
   gain.gain.setTargetAtTime(0, context.currentTime, 0.03);
-  source.stop(context.currentTime + 0.2);
+  try {
+    source.stop(context.currentTime + 0.2);
+  } catch {
+    // Already stopped.
+  }
 }
 
 /** Play a recording in place of any other. Returns false if it cannot be played now. */
 function playClip(ctx: AudioContext, clip: Clip): boolean {
   const buffer = recordings.get(clip);
+  if (!buffer) {
+    void load(ctx, clip); // Ready for next time.
+    return false;
+  }
   // The first finish happens once a game, so captures do not cut its song short.
-  if (!buffer || playing?.clip === 'turban') return false;
+  if (playing?.clip === 'turban') return false;
   stopClip();
   const gain = ctx.createGain();
   gain.gain.value = 0.7;
-  gain.connect(ctx.destination);
+  gain.connect(master ?? ctx.destination);
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.connect(gain);
+  track(source);
   source.start(0, CLIPS[clip].skip);
   playing = { clip, source, gain };
-  source.onended = () => {
+  const ended = source.onended;
+  source.onended = (event) => {
     if (playing?.source === source) playing = null;
+    ended?.call(source, event);
   };
   return true;
 }
@@ -121,7 +206,7 @@ function envelope(ctx: AudioContext, { at = 0, length, volume }: Shape): [GainNo
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(volume, start + 0.006);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  gain.connect(ctx.destination);
+  gain.connect(master ?? ctx.destination);
   return [gain, start];
 }
 
@@ -132,6 +217,7 @@ function tone(ctx: AudioContext, from: number, to: number, shape: Shape, type: O
   source.frequency.setValueAtTime(from, start);
   source.frequency.exponentialRampToValueAtTime(to, start + shape.length);
   source.connect(gain);
+  track(source);
   source.start(start);
   source.stop(start + shape.length);
 }
@@ -151,19 +237,22 @@ function knock(ctx: AudioContext, frequency: number, shape: Shape) {
   const source = ctx.createBufferSource();
   source.buffer = noise;
   source.connect(filter).connect(gain);
+  track(source);
   source.start(start);
   source.stop(start + shape.length);
 }
 
 export function play(sound: Sound) {
   const ctx = context;
-  if (!ctx || ctx.state !== 'running' || !useSettings.getState().sound) return;
-  const tune = (notes: number[], gap: number, volume: number) =>
+  const { sound: on, volume } = useSettings.getState();
+  if (!ctx || ctx.state !== 'running' || !on || volume === 0) return;
+  applyVolume();
+  const tune = (notes: number[], gap: number, level: number) =>
     notes.forEach((note, i) =>
-      tone(ctx, note, note, { at: i * gap, length: 0.28, volume }, 'triangle'),
+      tone(ctx, note, note, { at: i * gap, length: 0.28, volume: level }, 'triangle'),
     );
   if (isFunny(sound)) {
-    playFunny(ctx, sound);
+    playFunny(ctx, sound, master ?? ctx.destination, track);
     return;
   }
   switch (sound) {

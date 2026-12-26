@@ -1,7 +1,7 @@
 'use client';
 
 import type { Chances } from '@ludo/ai';
-import { boardOf } from '@ludo/engine';
+import { boardOf, dieChances } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -20,19 +20,22 @@ function percent(chance: number): string {
   return `${Math.round(chance * 100)}%`;
 }
 
-/** Everyone's chances now. Keeps the last answer until the next is ready, so nothing flickers. */
-function useChances(game: GameState): Chances | null {
-  const [chances, setChances] = useState<Chances | null>(null);
+/**
+ * Everyone's chances now. Keeps the last answer until the next is ready, so
+ * nothing flickers, and says when the figures on screen are stale.
+ */
+function useChances(game: GameState): { chances: Chances | null; stale: boolean } {
+  const [result, setResult] = useState<{ forGame: GameState; chances: Chances | null } | null>(null);
   useEffect(() => {
     let cancelled = false;
     void estimate(game).then((next) => {
-      if (!cancelled) setChances(next);
+      if (!cancelled) setResult({ forGame: game, chances: next });
     });
     return () => {
       cancelled = true;
     };
   }, [game]);
-  return chances;
+  return { chances: result?.chances ?? null, stale: result !== null && result.forGame !== game };
 }
 
 /** How far a player's tokens have come, from 0 to 1. */
@@ -112,7 +115,7 @@ function Player({ game, color, chance }: { game: GameState; color: Color; chance
 
 function Panel() {
   const game = useGame((s) => s.game)!;
-  const chances = useChances(game);
+  const { chances, stale } = useChances(game);
   const over = game.phase === 'over';
   const someoneWon = !game.rules.teams && game.ranking.length > 0;
   return (
@@ -126,6 +129,26 @@ function Panel() {
             }, estimated by the Expert bot.${game.rules.teams ? ' Partners win together.' : ''}`}{' '}
         Lost counts tokens sent back to the yard.
       </p>
+      {!over && chances === null && (
+        <p role="status" className="mb-3 text-sm text-muted">
+          Estimating chances…
+        </p>
+      )}
+      {!over && stale && (
+        <p role="status" className="mb-3 text-sm text-brass">
+          Updating chances for the latest move…
+        </p>
+      )}
+      {!over && game.rules.livelyDice && game.phase === 'roll' && (
+        <p className="mb-3 text-sm text-muted">
+          Lively dice: {useGame.getState().names[game.current]}&rsquo;s chance of rolling a six
+          right now is{' '}
+          <span className="font-semibold text-cream">
+            {Math.round((dieChances(game)[5] ?? 1 / 6) * 100)}%
+          </span>{' '}
+          (even dice would be 17%).
+        </p>
+      )}
       <ul className="space-y-2">
         {(over ? game.ranking.concat(game.players.filter((c) => !game.ranking.includes(c))) : game.players).map(
           (color) => (

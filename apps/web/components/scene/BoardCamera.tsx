@@ -12,7 +12,7 @@ import {
   restingTurn,
 } from '../../lib/camera.ts';
 import type { DragKind, Spot } from '../../lib/camera.ts';
-import { reportFps } from '../../lib/settings.ts';
+import { reducedMotion, reportFps, useSettings } from '../../lib/settings.ts';
 import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
 import { MAX_DELTA, easeInOut, timing } from './motion.ts';
@@ -71,7 +71,8 @@ export function BoardCamera() {
   const rate = useRef(FOLLOW);
   /** The framing in use, which eases towards the exact fit. */
   const framing = useRef<{ target: Vector3; distance: number } | null>(null);
-  const intro = useRef(0);
+  // Reduced motion starts at the resting pose: no sweep, and no flash of it either.
+  const intro = useRef(reducedMotion() ? INTRO_SECONDS : 0);
   const speed = useRef({ frames: -WARM_UP_FRAMES, since: 0 });
 
   useLayoutEffect(() => {
@@ -81,9 +82,17 @@ export function BoardCamera() {
     invalidate();
   }, [camera, aspect, invalidate]);
 
+  const motion = useSettings((s) => s.motion);
   useEffect(() => {
-    if (timing().hop === 0) intro.current = INTRO_SECONDS;
-  }, []);
+    void motion; // A changed setting can stop the sweep.
+    if (reducedMotion()) {
+      intro.current = INTRO_SECONDS;
+      pose.current = { ...START };
+      goal.current = { ...START };
+      framing.current = null;
+      invalidate();
+    }
+  }, [motion, invalidate]);
 
   useEffect(() => {
     const fingers = new Map<number, Finger>();
@@ -118,6 +127,8 @@ export function BoardCamera() {
     let returning: ReturnType<typeof setTimeout> | undefined;
     const returnSoon = () => {
       clearTimeout(returning);
+      // Reduced motion: the board stays where the player left it, with no auto-return spin.
+      if (reducedMotion()) return;
       returning = setTimeout(() => {
         goal.current.turn = homeTurn(goal.current.turn);
         goal.current.zoom = 1;
@@ -199,7 +210,8 @@ export function BoardCamera() {
       returnSoon();
       if (kind === 'grab' || kind === 'slide') {
         const held = event.timeStamp - movedAt > 70;
-        const coast = held ? 0 : MathUtils.clamp(spin, -9, 9) / COAST;
+        // Reduced motion: no coast either; it settles where it was let go.
+        const coast = held || reducedMotion() ? 0 : MathUtils.clamp(spin, -9, 9) / COAST;
         goal.current.turn = restingTurn(goal.current.turn + coast, yards);
         rate.current = COAST;
         invalidate();
@@ -239,6 +251,11 @@ export function BoardCamera() {
     const at = pose.current;
     let moving = false;
 
+    if (intro.current < INTRO_SECONDS && reducedMotion()) {
+      intro.current = INTRO_SECONDS;
+      Object.assign(at, START);
+      goal.current = { ...START };
+    }
     if (intro.current < INTRO_SECONDS) {
       intro.current += delta;
       const t = easeInOut(Math.min(intro.current / INTRO_SECONDS, 1));

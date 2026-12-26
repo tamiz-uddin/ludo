@@ -9,6 +9,7 @@ import { ChatButton } from './Chat.tsx';
 import { InviteLink } from './InviteLink.tsx';
 import { LobbyLayout } from './LobbyLayout.tsx';
 import { LobbySeats } from './LobbySeats.tsx';
+import { rulesDescription } from './RulesFields.tsx';
 
 export function Lobby() {
   const room = useOnline((s) => s.room)!;
@@ -32,11 +33,11 @@ export function Lobby() {
         </div>
         <div className="flex flex-wrap gap-2">
           <InviteLink code={room.code} />
-          <ChatButton className="key-quiet px-4 py-2" />
+          <ChatButton className="key-quiet min-h-11 px-4 py-2" />
         </div>
       </div>
       {isHost ? (
-        <label className="mt-5 flex cursor-pointer items-center justify-between gap-3 split:mt-3 split:text-sm seated:mt-7 seated:text-base">
+        <label className="mt-5 flex min-h-11 cursor-pointer items-center justify-between gap-3 split:mt-3 split:text-sm seated:mt-7 seated:text-base">
           Show in open rooms, so anyone can join or watch
           <input
             type="checkbox"
@@ -49,6 +50,9 @@ export function Lobby() {
       ) : (
         room.listed && <p className="mt-5 text-muted split:mt-3">Anyone can join or watch this room.</p>
       )}
+      <p className="mt-3 text-sm text-muted split:mt-2 seated:mt-4">
+        {teams ? '2 vs 2' : `${room.board} players`} · {rulesDescription(room.rules, room.board)}
+      </p>
       {(room.board === 6 || teams) && (
         <p className="mt-4 text-sm text-muted split:mt-3 seated:mt-5">
           {teams
@@ -70,7 +74,7 @@ export function Lobby() {
         onChange={(e) =>
           setBot(color, e.target.value === 'open' ? null : (e.target.value as Level))
         }
-        className="field min-w-0 px-3 py-2 split:py-1 seated:flex-1 seated:py-2"
+        className="field min-h-11 min-w-0 px-3 py-2 seated:flex-1"
       >
         <option value="open">Open seat</option>
         {LEVELS.map((level) => (
@@ -104,7 +108,7 @@ export function Lobby() {
         disabled={!connected}
         onClick={() => takeSeat(color)}
         aria-label={`${isPerson ? 'Swap' : 'Sit here'}, ${PLAYER_STYLE[color].label}`}
-        className={`key-quiet shrink-0 px-3 py-2 text-sm split:py-1 seated:ml-0 seated:w-full seated:py-2 ${note(color) ? '' : 'ml-auto'}`}
+        className={`key-quiet min-h-11 shrink-0 px-3 py-2 text-sm seated:ml-0 seated:w-full ${note(color) ? '' : 'ml-auto'}`}
       >
         {isPerson ? 'Swap' : 'Sit here'}
       </button>
@@ -137,7 +141,7 @@ export function Lobby() {
                 type="button"
                 disabled={room.seats.length < 2 || !connected}
                 onClick={start}
-                className="key flex-1 py-3.5 text-lg split:py-2.5 seated:py-3.5"
+                className="key min-h-11 flex-1 py-3.5 text-lg split:py-2.5 seated:py-3.5"
               >
                 Start game
               </button>
@@ -145,7 +149,7 @@ export function Lobby() {
             <button
               type="button"
               onClick={leave}
-              className={`key-quiet px-4 py-3.5 split:py-2.5 seated:py-3.5 ${isHost ? '' : 'flex-1'}`}
+              className={`key-quiet min-h-11 px-4 py-3.5 split:py-2.5 seated:py-3.5 ${isHost ? '' : 'flex-1'}`}
             >
               Leave<span className={isHost ? 'split:sr-only' : ''}> room</span>
             </button>

@@ -97,3 +97,32 @@ describe('chances of winning', () => {
     expect(chances.red! + chances.green!).toBeCloseTo(1);
   });
 });
+
+describe('medium bot tactics', () => {
+  const medium = bot('medium');
+
+  it('forms a pair instead of moving a lone token further', () => {
+    // Token 0 joins token 1 on ring 3; token 1 alone would reach ring 5.
+    expect(medium(position({ red: [1, 3, -1, -1] }, 2))).toBe(0);
+  });
+
+  it('keeps a token on a safe square when another move is as good', () => {
+    // Token 0 stands on the star at ring 8; token 1 moves just as far.
+    expect(medium(position({ red: [8, 20, -1, -1] }, 2))).toBe(1);
+  });
+
+  it('joins its partner to make a pair in a team game', () => {
+    const game = createGame(['red', 'green', 'yellow', 'blue'], { teams: true });
+    // Yellow 29 is ring 3, where red's first token can land with a two.
+    const tokens = { ...game.tokens, red: [1, 20, -1, -1], yellow: [29, -1, -1, -1] };
+    expect(medium(applyRoll({ ...game, tokens }, 2).state)).toBe(0);
+  });
+
+  it('falls back to the medium move when search has no time at all', () => {
+    // The capture is token 1, not the first legal move.
+    const state = position({ red: [20, 1, -1, -1], yellow: [29, -1, -1, -1] }, 2);
+    for (const level of ['hard', 'expert'] as const) {
+      expect(chooseMove(state, level, { limits: { maxDepth: 5, timeMs: 0 } })).toBe(1);
+    }
+  });
+});

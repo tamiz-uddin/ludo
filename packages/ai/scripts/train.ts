@@ -131,11 +131,28 @@ function startingWeights(random: () => number, { inputs, sections }: Shape): Flo
 }
 
 if (isMainThread) {
+  const args = process.argv.slice(2);
   const [file, minutes = '1', threads = '6', from = '0.005', to = '0.0005', lambda = '0.8', kind = 'solo'] =
-    process.argv.slice(2);
-  if (!file || !(kind in EXPERTS)) {
-    throw new Error('Usage: train <weights file> [minutes] [threads] [rates] [lambda] [solo|team|six]');
-  }
+    args;
+  const usage = 'Usage: train <weights file> [minutes] [threads] [rates] [lambda] [solo|team|six]';
+  if (!file || args.length > 7 || !(kind in EXPERTS)) throw new Error(usage);
+  const number = (name: string, value: string, check: (n: number) => boolean, want: string) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || !check(parsed)) {
+      throw new Error(`${name} must be ${want}, got "${value}". ${usage}`);
+    }
+    return parsed;
+  };
+  const minutesNumber = number('minutes', minutes, (n) => n > 0, 'a positive number');
+  const threadCount = number(
+    'threads',
+    threads,
+    (n) => Number.isInteger(n) && n >= 1 && n <= 64,
+    'a whole number from 1 to 64',
+  );
+  const firstRate = number('first rate', from, (n) => n > 0, 'a positive number');
+  const lastRate = number('last rate', to, (n) => n > 0, 'a positive number');
+  const lambdaNumber = number('lambda', lambda, (n) => n >= 0 && n <= 1, 'a number from 0 to 1');
   const shape = SHAPES[EXPERTS[kind as Expertise].board];
 
   const seed = Date.now() % 1e9;
@@ -143,28 +160,41 @@ if (isMainThread) {
   const weights = new Float32Array(buffer);
   if (existsSync(file)) {
     const bytes = readFileSync(file);
-    weights.set(new Float32Array(new Uint8Array(bytes).buffer));
+    if (bytes.byteLength !== shape.sections[5] * 4) {
+      throw new Error(
+        `${file} holds ${bytes.byteLength} bytes, but ${kind} weights need ${shape.sections[5] * 4}`,
+      );
+    }
+    const loaded = new Float32Array(new Uint8Array(bytes).buffer);
+    if (!loaded.every(Number.isFinite)) throw new Error(`${file} holds weights that are not finite`);
+    weights.set(loaded);
   } else weights.set(startingWeights(seededRandom(seed), shape));
 
   const totals = { games: 0, positions: 0 };
   await Promise.all(
-    Array.from({ length: Number(threads) }, (_, i) => {
+    Array.from({ length: threadCount }, (_, i) => {
       const job: Job = {
         buffer,
         seed: seed + i * 7919,
-        ms: Number(minutes) * 60_000,
-        rates: [Number(from), Number(to)],
-        lambda: Number(lambda),
+        ms: minutesNumber * 60_000,
+        rates: [firstRate, lastRate],
+        lambda: lambdaNumber,
         kind: kind as Expertise,
       };
       return new Promise<void>((resolve, reject) => {
         const worker = new Worker(new URL(import.meta.url), { workerData: job });
+        let reported = false;
         worker.on('message', (m: typeof totals) => {
+          reported = true;
           totals.games += m.games;
           totals.positions += m.positions;
         });
         worker.on('error', reject);
-        worker.on('exit', () => resolve());
+        worker.on('exit', (code) => {
+          if (code !== 0) reject(new Error(`Training worker ${i} exited with code ${code}`));
+          else if (!reported) reject(new Error(`Training worker ${i} finished without reporting`));
+          else resolve();
+        });
       });
     }),
   );

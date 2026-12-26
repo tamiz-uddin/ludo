@@ -44,7 +44,7 @@ export function Modal({
             </svg>
           </button>
         </header>
-        <div className="min-h-0 overflow-y-auto px-5 pb-5">{children}</div>
+        <div tabIndex={0} className="min-h-0 overflow-y-auto px-5 pb-5">{children}</div>
       </div>
     </dialog>
   );

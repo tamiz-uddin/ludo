@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyRoll, createGame, dieChances, rollFrom } from '../src/index.ts';
+import { MAX_DIE_PROBABILITY, applyRoll, createGame, dieChances, rollFrom } from '../src/index.ts';
 import { setup } from './helpers.ts';
 
 const total = (chances: readonly number[]) => chances.reduce((a, b) => a + b, 0);
@@ -73,4 +73,56 @@ it('turns random numbers into rolls that match the chances', () => {
   const samples = 10_000;
   for (let i = 0; i < samples; i++) counts[rollFrom(state, i / samples) - 1]!++;
   dieChances(state).forEach((chance, i) => expect(counts[i]! / samples).toBeCloseTo(chance, 3));
+});
+
+describe('the cap on a single face', () => {
+  it('holds a capture by six at 45%, however far behind and unlucky the roller is', () => {
+    // Yellow 33 is ring 7, six ahead of red's only token out. Red has waited nine
+    // rolls for a six, is owed sixes, is far behind and has lost nine tokens.
+    // Before the cap this shape gave the six about 56%.
+    const state = setup({ red: [1, -1, -1, -1], yellow: [33, 50, 50, 50] });
+    const extreme = {
+      ...state,
+      sinceSix: { ...state.sinceSix, red: 9 },
+      rolls: { ...state.rolls, red: 36 },
+      lost: { ...state.lost, red: 9 },
+    };
+    const chances = dieChances(extreme);
+    expect(chances[5]).toBeCloseTo(MAX_DIE_PROBABILITY);
+    // The excess is shared between the other faces, which were equal here.
+    for (const chance of chances.slice(0, 5)) expect(chance).toBeCloseTo(0.11);
+    expect(total(chances)).toBeCloseTo(1);
+  });
+
+  it('never lets any face pass the cap, and leaves ordinary shapes alone', () => {
+    const shapes = [
+      createGame(['red', 'yellow']),
+      setup({ red: [1, -1, -1, -1], yellow: [29, 50, 50, 50] }),
+      setup({ red: [-1, -1, -1, -1], yellow: [50, 50, 50, 50] }),
+    ];
+    for (const shape of shapes) {
+      const chances = dieChances({
+        ...shape,
+        sinceSix: { ...shape.sinceSix, red: 20 },
+        rolls: { ...shape.rolls, red: 60 },
+        lost: { ...shape.lost, red: 20 },
+      });
+      expect(Math.max(...chances)).toBeLessThanOrEqual(MAX_DIE_PROBABILITY + 1e-12);
+      expect(total(chances)).toBeCloseTo(1);
+    }
+    // At the start nothing is near the cap: a six is 0.21875, as before.
+    expect(dieChances(createGame(['red', 'yellow']))[5]).toBeCloseTo(0.21875);
+    expect(dieChances(createGame(['red', 'yellow'], { livelyDice: false }))).toEqual([
+      1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6,
+    ]);
+  });
+
+  it('rejects random numbers outside 0 up to but not including 1', () => {
+    const state = createGame(['red', 'yellow']);
+    for (const random of [-0.1, 1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => rollFrom(state, random)).toThrow(RangeError);
+    }
+    expect(rollFrom(state, 0)).toBe(1);
+    expect(rollFrom(state, 0.999999)).toBe(6);
+  });
 });

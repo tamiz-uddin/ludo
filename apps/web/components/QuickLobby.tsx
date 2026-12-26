@@ -5,6 +5,7 @@ import { ChatButton } from './Chat.tsx';
 import { InviteLink } from './InviteLink.tsx';
 import { LobbyLayout } from './LobbyLayout.tsx';
 import { LobbySeats } from './LobbySeats.tsx';
+import { rulesDescription } from './RulesFields.tsx';
 import { useSecondsLeft } from './useSecondsLeft.ts';
 
 /** Waiting for strangers. The server decides when the game starts. */
@@ -16,9 +17,10 @@ export function QuickLobby() {
   const seconds = useSecondsLeft(useOnline((s) => s.startsAt));
   const { teams } = room.rules;
 
+  const counting = connected && seconds !== null;
   let status = 'Waiting for another player to join.';
   if (!connected) status = 'Connection lost. Reconnecting.';
-  else if (seconds !== null) {
+  else if (counting) {
     status = `Starting in ${seconds} s. `;
     status += teams ? 'Bots take the empty seats.' : 'Others can still join.';
   }
@@ -33,12 +35,23 @@ export function QuickLobby() {
           <p className="mt-1 text-brass">
             {teams ? '2 vs 2' : room.board === 6 ? '6 players' : '4 players'}
           </p>
-          <p role="status" className="mt-3 min-h-6 text-muted">
-            {status}
+          {/* The countdown itself is not a live region, so it is not read out every second. */}
+          <p className="mt-3 min-h-6 text-muted">
+            {counting ? (
+              <>
+                <span aria-hidden>{status}</span>
+                <span role="status" className="sr-only">
+                  Starting soon. {teams ? 'Bots take the empty seats.' : 'Others can still join.'}
+                </span>
+              </>
+            ) : (
+              <span role="status">{status}</span>
+            )}
           </p>
+          <p className="mt-1 text-sm text-muted">{rulesDescription(room.rules, room.board)}</p>
           <div className="mt-4 flex flex-wrap gap-2 split:mt-3 seated:mt-6">
             {room.seats.length < room.board && <InviteLink code={room.code} />}
-            <ChatButton className="key-quiet px-4 py-2" />
+            <ChatButton className="key-quiet min-h-11 px-4 py-2" />
           </div>
         </>
       }
@@ -50,7 +63,7 @@ export function QuickLobby() {
               Nobody around? Leave, then choose This device to play the computer.
             </p>
           )}
-          <button type="button" onClick={leave} className="key-quiet w-full py-3.5 split:py-2.5 seated:py-3.5">
+          <button type="button" onClick={leave} className="key-quiet min-h-11 w-full py-3.5 split:py-2.5 seated:py-3.5">
             Leave
           </button>
         </>

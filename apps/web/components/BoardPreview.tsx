@@ -67,7 +67,7 @@ export function BoardPreview({
         return (
           <g key={color} className="transition-opacity duration-500" opacity={isTaken ? 1 : 0.3}>
             <polygon points={points(layout.yardOutline(color))} fill={hex} />
-            {!photo && <circle cx={x} cy={z} r={layout.photo.size / 2.6} fill={CREAM} />}
+            {<circle cx={x} cy={z} r={layout.photo.size / 2.6} fill={CREAM} />}
             {isTaken && !photo && <circle cx={x} cy={z} r={layout.photo.size / 5} fill={hex} />}
             {photo && (
               <>
@@ -92,6 +92,7 @@ export function BoardPreview({
                   preserveAspectRatio="xMidYMid slice"
                   clipPath={`url(#${id}${color})`}
                   className="animate-fade"
+                  onError={(event) => (event.currentTarget.style.display = 'none')}
                 />
               </>
             )}

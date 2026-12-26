@@ -7,6 +7,33 @@ import type { GameState } from './types.ts';
 const EVEN = [1, 1, 1, 1, 1, 1].map((w) => w / 6);
 
 /**
+ * No single face of the lively die is ever likelier than this, however many boosts
+ * stack on it (a capture by six for a player far behind, say). Excess probability
+ * is shared between the other faces in proportion to their chances. Even dice
+ * (1/6 each) are far below the cap and unchanged. Exported so clients can show
+ * the same bound the engine enforces.
+ */
+export const MAX_DIE_PROBABILITY = 0.45;
+
+/** Cap every face at MAX_DIE_PROBABILITY, redistributing the excess proportionally. */
+function capChances(chances: readonly number[]): readonly number[] {
+  const capped = [...chances];
+  // Each pass fixes at least one more face at the cap, so this ends within six passes.
+  for (let pass = 0; pass < capped.length; pass++) {
+    const excess = capped.reduce((sum, p) => sum + Math.max(p - MAX_DIE_PROBABILITY, 0), 0);
+    if (excess <= 0) break;
+    const free = capped.reduce((sum, p) => sum + (p < MAX_DIE_PROBABILITY ? p : 0), 0);
+    for (let i = 0; i < capped.length; i++) {
+      capped[i] =
+        capped[i]! >= MAX_DIE_PROBABILITY
+          ? MAX_DIE_PROBABILITY
+          : capped[i]! + (free > 0 ? excess * (capped[i]! / free) : excess / capped.length);
+    }
+  }
+  return capped;
+}
+
+/**
  * How the lively dice lean. Each number adds to a weight that is 1 for a plain result, so an even
  * die has a total of 6. All of it follows from the game so far, which everyone can see.
  */
@@ -23,8 +50,9 @@ const SIX = {
 };
 /**
  * Shared between the numbers that capture, so having more of them does not make a capture certain. A
- * single one comes up about 30% of the time, and from 15 to 45% depending on the game. With an even
- * die that is 17%.
+ * single one comes up about 30% of the time, and from 15 to 45% depending on the game; the cap in
+ * capChances keeps even a capture by six, where this and the six boosts stack, at 45%. With an
+ * even die that is 17%.
  */
 const CAPTURE = {
   usual: 0.8,
@@ -92,11 +120,14 @@ export function dieChances(state: GameState): readonly number[] {
     return (weight + luck) * SIX.afterAnother ** state.consecutiveSixes;
   });
   const sum = weights.reduce((a, b) => a + b, 0);
-  return weights.map((w) => w / sum);
+  return capChances(weights.map((w) => w / sum));
 }
 
 /** Turn a random number, from 0 up to but not including 1, into a roll for the current player. */
 export function rollFrom(state: GameState, random: number): number {
+  if (!Number.isFinite(random) || random < 0 || random >= 1) {
+    throw new RangeError(`A random number for a roll must be from 0 up to but not including 1, got ${random}`);
+  }
   const chances = dieChances(state);
   let left = random;
   for (let i = 0; i < 5; i++) {

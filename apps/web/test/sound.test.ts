@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyMove, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
+import { FUNNY, REACTION_SOUND } from '../lib/funny.ts';
 import { captureSound, moveSound, rollSound } from '../lib/sound.ts';
 
 it('plays the long recording after every two or three captures', () => {
@@ -8,6 +9,11 @@ it('plays the long recording after every two or three captures', () => {
     (times) => captureSound(times) === 'manushPannai',
   );
   expect(long).toEqual([2, 5, 7, 10]);
+});
+
+it('answers a heart with a chime, not a wolf-whistle', () => {
+  expect(REACTION_SOUND['😍']).toBe('chime');
+  expect(FUNNY).not.toContain('wolfWhistle');
 });
 
 describe('funny sounds', () => {

@@ -16,15 +16,18 @@ export async function generateMetadata({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
   const invited = (await searchParams).room !== undefined;
-  const title = invited ? 'Join my game of Ludo' : 'Ludo';
+  const title = invited ? 'Join my game of Ludo' : 'Ludo — play online with friends or against bots';
   const description = invited
-    ? 'Open the link to take a seat, or to watch if the game has started.'
-    : 'A 3D Ludo game to play with friends online, or against bots.';
+    ? 'Open the link to take a seat in this Ludo room, or to watch if the game has started.'
+    : 'A 3D Ludo game for two to six players: on this device, in a room with friends, in a quick match, or against bots.';
+  const base = await siteAddress();
   return {
-    metadataBase: await siteAddress(),
+    metadataBase: base,
     title,
     description,
-    openGraph: { title, description, type: 'website', siteName: 'Ludo' },
+    // Invite links all point search engines at the plain home page.
+    ...(base ? { alternates: { canonical: '/' } } : {}),
+    openGraph: { title, description, type: 'website', siteName: 'Ludo', locale: 'en_BD' },
     twitter: { card: 'summary_large_image' },
   };
 }

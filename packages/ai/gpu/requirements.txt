@@ -1,0 +1,16 @@
+# Python dependencies for the GPU trainer and parity checker in this folder
+# (ludo.py, train.py, check.py). Everything else they import is the standard
+# library.
+#
+# Versions are deliberately unpinned: no version was recorded when these
+# scripts were written, and the right JAX build depends on the machine
+# (CPU, CUDA GPU, or a hosted notebook such as Google Colab, which already
+# provides JAX). Install the JAX variant for your hardware following the JAX
+# installation guide, then:
+#
+#     pip install -r requirements.txt
+#
+# Run check.py after installing to confirm the Python rules and network still
+# agree with the TypeScript ones before training.
+jax
+numpy

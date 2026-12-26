@@ -1,7 +1,7 @@
 import type { Level } from '@ludo/ai';
 import { partnerOf } from '@ludo/engine';
 import type { Color } from '@ludo/engine';
-import type { Gender } from '@ludo/protocol';
+import type { PhotoPreference } from '@ludo/protocol';
 
 /** Each colour also has a shape, so the game does not rely on colour alone. */
 export const PLAYER_STYLE: Record<Color, { label: string; hex: string; symbol: string }> = {
@@ -20,7 +20,10 @@ export const TEAMS: readonly (readonly Color[])[] = [
 ];
 
 export type Names = Record<Color, string>;
-export type Genders = Record<Color, Gender>;
+/** Which yard photos each colour shows: actresses, actors, or none. */
+export type PhotoPrefs = Record<Color, PhotoPreference>;
+/** @deprecated Use `PhotoPrefs`. */
+export type Genders = PhotoPrefs;
 
 /** Who controls a colour: a person on this device, or a bot of some level. */
 export type Seat = 'person' | Level;

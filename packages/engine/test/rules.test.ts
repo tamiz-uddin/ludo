@@ -6,10 +6,14 @@ import {
   SIX_PLAYER_RULES,
   applyMove,
   applyRoll,
+  assertValidGameState,
   createGame,
+  hasFinished,
   legalMoves,
   moverOf,
+  partnerOf,
   ringIndex,
+  validateGameState,
 } from '../src/index.ts';
 import type { GameState, RuleErrorCode } from '../src/index.ts';
 import { setup } from './helpers.ts';
@@ -425,5 +429,139 @@ describe('invalid requests', () => {
   it('rejects tokens that cannot move', () => {
     const state = roll(setup({ red: [4, -1, -1, -1] }), 3);
     for (const token of [1, 4, -1, 0.5]) expectError('ILLEGAL_MOVE', () => applyMove(state, token));
+  });
+});
+
+describe('validating setup and restored states', () => {
+  it('rejects rules that are not rules', () => {
+    expectError('INVALID_RULES', () => createGame(['red', 'yellow'], { tokensToFinish: 3 as never }));
+    expectError('INVALID_RULES', () => createGame(['red', 'yellow'], { blocks: 'yes' as never }));
+    expectError('INVALID_RULES', () => createGame(['red', 'yellow'], { livelyDice: 1 as never }));
+    expectError('INVALID_RULES', () =>
+      createGame(['red', 'yellow'], { turbo: true } as never),
+    );
+    expectError('INVALID_RULES', () => createGame(['red', 'yellow'], null as never));
+    expectError('INVALID_RULES', () => createGame(['red', 'yellow'], {}, 5 as never));
+    expectError('INVALID_PLAYERS', () => createGame(['red', 'orange' as never]));
+    expectError('INVALID_PLAYERS', () => createGame(['red', 'yellow'], { teams: true }, 6));
+  });
+
+  it('lets the caller choose who starts, and nobody else', () => {
+    expect(createGame(['red', 'yellow']).current).toBe('red');
+    expect(createGame(['red', 'yellow'], {}, 4, { start: 'yellow' }).current).toBe('yellow');
+    expectError('INVALID_PLAYERS', () =>
+      createGame(['red', 'yellow'], {}, 4, { start: 'green' }),
+    );
+  });
+
+  it('accepts states the engine produces, including after JSON', () => {
+    const game = play(setup({ red: [1, -1, -1, -1], yellow: [29, -1, -1, -1] }), 2, 0);
+    expect(validateGameState(game)).toEqual([]);
+    expect(validateGameState(JSON.parse(JSON.stringify(game)))).toEqual([]);
+    expect(() => assertValidGameState(game)).not.toThrow();
+    const over = play(setup({ red: [53, 56, 56, 56] }), 3, 0);
+    expect(validateGameState(over)).toEqual([]);
+  });
+
+  it('lists what is wrong with a restored state instead of throwing', () => {
+    const game = createGame(['red', 'yellow']);
+    expect(validateGameState(null)).not.toEqual([]);
+    expect(validateGameState({ ...game, board: 5 }).join(' ')).toMatch(/board/);
+    expect(validateGameState({ ...game, current: 'green' }).join(' ')).toMatch(/current/);
+    expect(validateGameState({ ...game, phase: 'move', die: null }).join(' ')).toMatch(/die/);
+    expect(validateGameState({ ...game, die: 3 }).join(' ')).toMatch(/die/);
+    expect(
+      validateGameState({ ...game, tokens: { ...game.tokens, red: [99, -1, -1, -1] } }).join(' '),
+    ).toMatch(/tokens\.red/);
+    expect(
+      validateGameState({ ...game, tokens: { ...game.tokens, green: [-1] } }).join(' '),
+    ).toMatch(/tokens\.green/);
+    expect(validateGameState({ ...game, players: ['red', 'red'] }).join(' ')).toMatch(/twice/);
+    expect(
+      validateGameState({ ...game, rules: { ...game.rules, tokensToFinish: 3 } }).join(' '),
+    ).toMatch(/tokensToFinish/);
+    expect(
+      validateGameState({ ...game, ranking: ['red'] }).join(' '),
+    ).toMatch(/ranked but has not finished/);
+    expect(() => assertValidGameState({ ...game, current: 'green' })).toThrow(RuleError);
+  });
+
+  it('guards partnerOf to the board for four, and hasFinished to players', () => {
+    expect(partnerOf('red')).toBe('yellow');
+    expect(() => partnerOf('purple')).toThrow(RangeError);
+    expect(() => partnerOf('pink')).toThrow(RangeError);
+    const game = createGame(['red', 'yellow']);
+    expect(hasFinished(game, 'green')).toBe(false);
+    expect(hasFinished(setup({ red: [56, 56, 56, 56] }), 'red')).toBe(true);
+    expect(hasFinished(game, 'red')).toBe(false);
+  });
+});
+
+describe('pairs against three or more, and held tokens', () => {
+  // Yellow 29 is ring 3.
+  it('a pair landing on three opponents captures all three', () => {
+    const state = play(
+      setup({ red: [1, 1, -1, -1], yellow: [29, 29, 29, -1] }),
+      4,
+      0,
+    );
+    expect(state.tokens).toMatchObject({ red: [3, 3, -1, -1], yellow: [-1, -1, -1, -1] });
+    // Captures count moves, lost counts tokens: one move, three tokens lost.
+    expect(state).toMatchObject({ captures: { red: 1 }, lost: { yellow: 3 } });
+  });
+
+  it('a lone token landing on three opponents captures none and is held', () => {
+    const state = play(
+      setup({ red: [1, -1, -1, -1], yellow: [29, 29, 29, -1] }),
+      2,
+      0,
+    );
+    expect(state.tokens).toMatchObject({ red: [3, -1, -1, -1], yellow: [29, 29, 29, -1] });
+    expect(state).toMatchObject({ captures: { red: 0 }, lost: { yellow: 0 } });
+    // Held: it cannot leave while the pair stands there.
+    const held = { ...state, current: 'red' as const };
+    for (const die of [1, 2, 3, 4, 5]) expect(movable(held, die)).toEqual([]);
+  });
+
+  it('a third party landing on a held token captures it, but spares the pair holding it', () => {
+    // Red is held on yellow's pair at ring 3. Green 40 is ring 1, two behind.
+    const state = setup(
+      { red: [3, -1, -1, -1], green: [40, -1, -1, -1], yellow: [29, 29, -1, -1] },
+      { players: ['red', 'green', 'yellow'], current: 'green' },
+    );
+    const after = play(state, 2, 0);
+    expect(after.tokens).toMatchObject({
+      red: [-1, -1, -1, -1],
+      green: [42, -1, -1, -1],
+      yellow: [29, 29, -1, -1],
+    });
+    expect(after).toMatchObject({ captures: { green: 1 }, lost: { red: 1, yellow: 0 } });
+  });
+});
+
+describe('bonus rolls do not stack', () => {
+  it('a six that captures earns one more roll, not two', () => {
+    // Yellow 33 is ring 7, six ahead of red.
+    let state = play(setup({ red: [1, 20, -1, -1], yellow: [33, -1, -1, -1] }), 6, 0);
+    expect(state).toMatchObject({ current: 'red', phase: 'roll', consecutiveSixes: 1 });
+    expect(state.tokens.yellow[0]).toBe(-1);
+    state = play(state, 1, 1);
+    expect(state.current).toBe('yellow');
+  });
+
+  it('a six that brings a token home earns one more roll, not two', () => {
+    let state = play(setup({ red: [50, 20, -1, -1] }), 6, 0);
+    expect(state).toMatchObject({ current: 'red', phase: 'roll', consecutiveSixes: 1 });
+    expect(state.tokens.red[0]).toBe(56);
+    state = play(state, 1, 1);
+    expect(state.current).toBe('yellow');
+  });
+
+  it('a capture earns the capture bonus once', () => {
+    // Red 44 capturing on ring 46 (yellow 20), then a plain move passes the turn.
+    let state = play(setup({ red: [44, 20, -1, -1], yellow: [20, -1, -1, -1] }), 2, 0);
+    expect(state).toMatchObject({ current: 'red', phase: 'roll' });
+    state = play(state, 1, 1);
+    expect(state.current).toBe('yellow');
   });
 });

@@ -6,7 +6,7 @@ import { MathUtils, Vector3 } from 'three';
 import type { Group, Mesh } from 'three';
 import type { Placement } from '../../lib/layout.ts';
 import { PLAYER_STYLE } from '../../lib/players.ts';
-import { selectLow, useSettings } from '../../lib/settings.ts';
+import { reducedMotion, selectLow, useSettings } from '../../lib/settings.ts';
 import { play } from '../../lib/sound.ts';
 import { selectLayout, useGame } from '../../lib/store.ts';
 import { TOP } from './Board.tsx';
@@ -53,11 +53,21 @@ export function Token({ color, token, placement, movable }: TokenProps) {
   const landed = useRef(WOBBLE_SECONDS);
   const initial = useRef(placement).current;
   const invalidate = useThree((s) => s.invalidate);
+  const low = useSettings(selectLow);
+  const motion = useSettings((s) => s.motion);
+  // Only the best graphics pulse the halo, and only a few times a second (below). A movable
+  // token otherwise sits still with a static halo, so the board is not redrawn forever.
+  const pulsing = movable && !low && motion !== 'reduced' && !reducedMotion();
   const { hex } = PLAYER_STYLE[color];
   const { size } = useGame(selectLayout).board;
 
   // Frames are only drawn on request, so ask for one when there is somewhere to go.
   useEffect(() => invalidate(), [invalidate, placement, movable]);
+  useEffect(() => {
+    if (!pulsing) return;
+    const timer = setInterval(invalidate, 240);
+    return () => clearInterval(timer);
+  }, [pulsing, invalidate]);
 
   useFrame(({ clock }, frameDelta) => {
     const delta = Math.min(frameDelta, MAX_DELTA);
@@ -78,15 +88,14 @@ export function Token({ color, token, placement, movable }: TokenProps) {
       invalidate();
     }
 
-    const idle = movable && seconds > 0 && !selectLow(useSettings.getState());
-    if (idle) {
-      const beat = clock.elapsedTime * 4.5;
-      shape.position.y = Math.abs(Math.sin(beat)) * 0.16;
-      ring.current?.scale.setScalar(1 + Math.cos(beat * 2) * 0.07);
-      invalidate();
-    } else if (shape.position.y > 0) {
-      shape.position.y = Math.max(shape.position.y - delta, 0);
-      invalidate();
+    // No idle bounce: it kept every movable token redrawing continuously. The halo pulses
+    // gently in the best graphics (frames are throttled by the interval above) and is static
+    // in low graphics or reduced motion.
+    shape.position.y = 0;
+    if (ring.current) {
+      ring.current.scale.setScalar(
+        pulsing && seconds > 0 ? 1 + Math.cos(clock.elapsedTime * 4.5) * 0.07 : 1,
+      );
     }
 
     const state = useGame.getState();

@@ -10,16 +10,19 @@ const OPTIONS = [
 export function LengthField({
   rules,
   onChange,
+  name = 'game-length',
 }: {
   rules: Rules;
   onChange: (rules: Rules) => void;
+  name?: string;
 }) {
   const long = rules.tokensToFinish === 4;
   return (
     <div className="mb-2">
       <Segmented
         label="Game length"
-        name="game-length"
+        visibleLabel
+        name={name}
         options={OPTIONS}
         value={long ? 'long' : 'short'}
         onChange={(value) => onChange({ ...rules, tokensToFinish: value === 'long' ? 4 : 2 })}
