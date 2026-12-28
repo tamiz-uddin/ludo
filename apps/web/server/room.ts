@@ -1,4 +1,4 @@
-import { chooseMove } from '@ludo/ai';
+import { chooseMove, onlineBotLimits } from '@ludo/ai';
 import type { Level } from '@ludo/ai';
 import { BOARDS, COLORS, RuleError, applyMove, applyRoll, createGame, legalMoves } from '@ludo/engine';
 import type { BoardSize, Color, GameState, Rules } from '@ludo/engine';
@@ -47,8 +47,7 @@ const MOST_MESSAGES = 50;
 /** Fewer rolls than this and a match does not count for the leaderboard. */
 const FEWEST_ROLLS_TO_COUNT = 20;
 
-/** Shallow enough to take a few milliseconds, since every room shares one thread. */
-const BOT_LIMITS = { maxDepth: 2, timeMs: 25 };
+/** Bot search budgets live in @ludo/ai (onlineBotLimits): shallow, since every room shares one thread. */
 
 interface Seat {
   color: Color;
@@ -829,7 +828,8 @@ export class Room {
     try {
       if (game.phase === 'roll') this.act({ kind: 'roll', value: this.hooks.rollDie(game) });
       else {
-        const token = chooseMove(game, seat.bot ?? 'medium', { limits: BOT_LIMITS });
+        const level = seat.bot ?? 'medium';
+        const token = chooseMove(game, level, { limits: onlineBotLimits(level, game.board) });
         this.act({ kind: 'move', token });
       }
     } catch (error) {

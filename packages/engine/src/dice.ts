@@ -109,14 +109,32 @@ function captureLuck(state: GameState): number {
 export function dieChances(state: GameState): readonly number[] {
   if (!state.rules.livelyDice || state.phase !== 'roll') return EVEN;
   const moves = [1, 2, 3, 4, 5, 6].map((die) => legalMoves({ ...state, phase: 'move', die }));
-  const captures = moves.map((options) => options.some((m) => m.captures.length > 0));
+  return dieChancesFor(
+    state,
+    moves.map((options) => options.some((m) => m.captures.length > 0)),
+    moves[5]!.length > 0,
+  );
+}
+
+/**
+ * dieChances for a caller that has already worked out, for each face 1 to 6,
+ * whether it can capture, and whether a six can be played at all. Bot search
+ * knows both from the roll outcomes it is averaging over, so it need not pay
+ * for legalMoves six more times per node.
+ */
+export function dieChancesFor(
+  state: GameState,
+  captures: readonly boolean[],
+  sixPlayable: boolean,
+): readonly number[] {
+  if (!state.rules.livelyDice || state.phase !== 'roll') return EVEN;
   const ways = captures.filter(Boolean).length;
   const perWay = ways > 0 ? captureLuck(state) / ways : 0;
 
-  const weights = moves.map((options, i) => {
-    const weight = 1 + (captures[i] ? perWay : 0);
+  const weights = captures.map((capturesFace, i) => {
+    const weight = 1 + (capturesFace ? perWay : 0);
     if (i !== 5) return weight;
-    const luck = options.length > 0 ? sixLuck(state) : 0;
+    const luck = sixPlayable ? sixLuck(state) : 0;
     return (weight + luck) * SIX.afterAnother ** state.consecutiveSixes;
   });
   const sum = weights.reduce((a, b) => a + b, 0);

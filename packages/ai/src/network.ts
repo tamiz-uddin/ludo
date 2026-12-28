@@ -58,6 +58,9 @@ export class Network {
   readonly #hidden: readonly Float32Array[];
   readonly #hidden2: readonly Float32Array[];
   readonly #back = new Float32Array(HIDDEN);
+  // Scratch for the positive hidden units, the only ones the next layer reads.
+  readonly #positive = new Int32Array(HIDDEN);
+  readonly #positiveValue = new Float32Array(HIDDEN);
 
   constructor(weights: Float32Array, size: BoardSize = 4) {
     const shape = SHAPES[size];
@@ -191,7 +194,7 @@ export class Network {
     const { seatInputs, rules, sections } = this.#shape;
     const [, bias1, layer2, bias2, layer3] = sections;
     const seats = this.#count.length;
-    for (let h = 0; h < HIDDEN; h++) hidden[h] = w[bias1 + h]!;
+    hidden.set(w.subarray(bias1, bias1 + HIDDEN));
     for (let c = 0; c < seats; c++) {
       const seat = ((c - me + seats) % seats) * seatInputs;
       const index = this.#index[c]!;
@@ -209,13 +212,23 @@ export class Network {
       for (let h = 0; h < HIDDEN; h++) hidden[h]! += w[row + h]! * v;
     }
 
+    // The next layer only reads positive hidden units (ReLU). Collecting them
+    // first, in index order so sums are unchanged, skips the rest per unit.
+    let positives = 0;
+    for (let h = 0; h < HIDDEN; h++) {
+      const x = hidden[h]!;
+      if (x > 0) {
+        this.#positive[positives] = h;
+        this.#positiveValue[positives] = x;
+        positives++;
+      }
+    }
     let rating = 0;
     for (let j = 0; j < HIDDEN_2; j++) {
       const row = layer2 + j * HIDDEN;
       let sum = w[bias2 + j]!;
-      for (let h = 0; h < HIDDEN; h++) {
-        const x = hidden[h]!;
-        if (x > 0) sum += w[row + h]! * x;
+      for (let i = 0; i < positives; i++) {
+        sum += w[row + this.#positive[i]!]! * this.#positiveValue[i]!;
       }
       hidden2[j] = sum;
       if (sum > 0) rating += w[layer3 + j]! * sum;
