@@ -4,6 +4,7 @@ import {
   COLORS,
   RuleError,
   SIX_PLAYER_RULES,
+  applyKnownMove,
   applyMove,
   applyRoll,
   assertValidGameState,
@@ -11,8 +12,11 @@ import {
   hasFinished,
   legalMoves,
   moverOf,
+  dieChances,
+  dieChancesFor,
   partnerOf,
   ringIndex,
+  rollOutcome,
   validateGameState,
 } from '../src/index.ts';
 import type { GameState, RuleErrorCode } from '../src/index.ts';
@@ -563,5 +567,37 @@ describe('bonus rolls do not stack', () => {
     expect(state).toMatchObject({ current: 'red', phase: 'roll' });
     state = play(state, 1, 1);
     expect(state.current).toBe('yellow');
+  });
+});
+
+describe('search fast paths agree with the plain ones', () => {
+  it('rollOutcome returns the same state and moves as applyRoll + legalMoves', () => {
+    const state = setup({ red: [1, 20, -1, -1], yellow: [29, 5, -1, -1] });
+    for (let die = 1; die <= 6; die++) {
+      const outcome = rollOutcome(state, die);
+      expect(outcome.state).toEqual(applyRoll(state, die).state);
+      expect(outcome.events).toEqual(applyRoll(state, die).events);
+      expect(outcome.moves).toEqual(
+        outcome.state.phase === 'move' ? legalMoves(outcome.state) : [],
+      );
+    }
+  });
+
+  it('applyKnownMove matches applyMove for every legal move', () => {
+    const state = roll(setup({ red: [1, 1, 20, -1], yellow: [29, 29, -1, -1] }), 2);
+    for (const move of legalMoves(state)) {
+      expect(applyKnownMove(state, move)).toEqual(applyMove(state, move.token));
+    }
+  });
+
+  it('dieChancesFor matches dieChances given the same capture flags', () => {
+    const state = setup({ red: [1, 20, -1, -1], yellow: [29, 5, -1, -1] });
+    const outcomes = [1, 2, 3, 4, 5, 6].map((die) => rollOutcome(state, die));
+    const chances = dieChancesFor(
+      state,
+      outcomes.map((o) => o.moves.some((m) => m.captures.length > 0)),
+      outcomes[5]!.moves.length > 0,
+    );
+    expect(chances).toEqual(dieChances(state));
   });
 });

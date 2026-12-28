@@ -30,7 +30,10 @@ lively dice off for even dice, where every face is exactly one in six.
 - `apps/web`: the whole application. Next.js serves the menus and 3D board, and `server/` runs online games with Socket.IO in the same process.
 - `packages/ai`: easy, medium, hard and expert bots. Hard and Expert look ahead with expectiminimax. Hard judges
   positions with a formula, and Expert with a small neural network that learnt by playing itself. With six
-  players Hard uses that network too, and looks less far ahead.
+  players Hard uses that network too, looking one roll ahead to Expert's two: deeper search measured
+  weaker there, not stronger, until that network is retrained. Online bots get 25 ms a move because
+  all rooms share one thread. Search keeps the deepest
+  depth it finishes inside its time budget, and stops early when the next depth plainly cannot fit.
 - `packages/protocol`: the messages between app and server, checked with Zod.
 - `packages/engine`: the rules, as pure functions over JSON state. No UI, network or randomness. Its lively dice
   (`src/dice.ts`) lean with the game. A six is likelier with tokens in the yard, after a long wait or after few sixes. A

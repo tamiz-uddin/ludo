@@ -1,4 +1,4 @@
-import { MAX_DIE_PROBABILITY, YARD, boardOf, ringIndex, sideOf } from '@ludo/engine';
+import { MAX_DIE_PROBABILITY, YARD, boardOf, partnerOf, ringIndex, sideOf } from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 
 /** Everything is measured in steps along the path. */
@@ -23,53 +23,103 @@ export type Scores = number[];
 const PLACE_BONUS = 100;
 
 /**
+ * Per-state working shared by every captureRisk call for that state. Scoring
+ * asks about many squares of the same position, and search scores thousands of
+ * positions, so distances and attacker chances are worked out once per state
+ * instead of once per square. Keyed weakly: states are immutable snapshots.
+ */
+interface RiskContext {
+  risks: Map<string, number>;
+  distances: Map<Color, number>;
+  chances: Map<string, number[]>;
+}
+const riskContexts = new WeakMap<GameState, RiskContext>();
+
+function contextOf(state: GameState): RiskContext {
+  let context = riskContexts.get(state);
+  if (!context) {
+    context = { risks: new Map(), distances: new Map(), chances: new Map() };
+    riskContexts.set(state, context);
+  }
+  return context;
+}
+
+/** How far this colour's side has come, per player. */
+function distanceOf(state: GameState, context: RiskContext, color: Color): number {
+  const known = context.distances.get(color);
+  if (known !== undefined) return known;
+  const side = sideOf(state, color);
+  let total = 0;
+  for (const member of side) {
+    for (const progress of state.tokens[member]) total += Math.max(progress, 0);
+  }
+  const distance = total / side.length;
+  context.distances.set(color, distance);
+  return distance;
+}
+
+const EVEN_CHANCES = [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6];
+
+/**
  * Rough chances of each face for one attacker, mirroring the lively dice in
  * the engine without paying for exact dieChances (which works out every legal
- * move) inside position scoring. Capture faces share the same boost the engine
- * gives them, more for a player behind or who has lost tokens; a six gets the
- * yard/wait/owed boosts. The attacker's turn has not started, so its exact
- * state will differ anyway. No face passes the engine's cap.
+ * move) inside position scoring. Capture faces (a bitmask, bit die-1) share
+ * the same boost the engine gives them, more for a player behind or who has
+ * lost tokens; a six gets the yard/wait/owed boosts. The attacker's turn has
+ * not started, so its exact state will differ anyway. No face passes the cap.
  */
 function attackerChances(
   state: GameState,
+  context: RiskContext,
   attacker: Color,
-  captureFaces: ReadonlySet<number>,
-  distanceOf: (color: Color) => number,
+  captureMask: number,
 ): number[] {
-  if (!state.rules.livelyDice) return [1, 1, 1, 1, 1, 1].map(() => 1 / 6);
-  const side = sideOf(state, attacker);
-  const others = state.players.filter(
-    (c) => !side.includes(c) && !state.ranking.includes(c),
-  );
-  const lead = others.length
-    ? Math.max(...others.map(distanceOf)) - distanceOf(attacker)
-    : 0;
+  if (!state.rules.livelyDice) return EVEN_CHANCES;
+  const key = `${attacker}:${captureMask}`;
+  const known = context.chances.get(key);
+  if (known) return known;
+
+  const { teams } = state.rules;
+  const partner = teams ? partnerOf(attacker) : null;
+  let lead = 0;
+  let anyOther = false;
+  for (const other of state.players) {
+    if (other === attacker || other === partner || state.ranking.includes(other)) continue;
+    const gap = distanceOf(state, context, other) - distanceOf(state, context, attacker);
+    if (!anyOther || gap > lead) lead = gap;
+    anyOther = true;
+  }
+  if (!anyOther) lead = 0;
   const behind = Math.min(Math.max(lead / (2 * boardOf(state).home), 0), 1);
-  const losses =
-    side.reduce((sum, c) => sum + state.lost[c] - state.captures[c], 0) / side.length;
-  const unlucky = Math.min(Math.max(losses / 4, -1), 1);
+  const sideSize = partner === null ? 1 : 2;
+  let losses = state.lost[attacker] - state.captures[attacker];
+  if (partner !== null) losses += state.lost[partner] - state.captures[partner];
+  const unlucky = Math.min(Math.max(losses / sideSize / 4, -1), 1);
   const captureBoost = 0.8 + 1.6 * behind + 0.7 * unlucky;
-  const perFace = captureFaces.size > 0 ? captureBoost / captureFaces.size : 0;
+  let faceCount = 0;
+  for (let die = 1; die <= 6; die++) if (captureMask & (1 << (die - 1))) faceCount++;
+  const perFace = faceCount > 0 ? captureBoost / faceCount : 0;
 
-  const mover = state.rules.teams && state.ranking.includes(attacker)
-    ? side.find((c) => c !== attacker) ?? attacker
-    : attacker;
-  const waiting = state.tokens[mover].filter((progress) => progress === YARD).length;
+  const mover =
+    teams && state.ranking.includes(attacker) && partner !== null ? partner : attacker;
+  let waiting = 0;
+  for (const progress of state.tokens[mover]) if (progress === YARD) waiting++;
   const wait = Math.min(state.sinceSix[attacker], 9);
-  const owed = Math.min(
-    Math.max((state.rolls[attacker] / 6 - state.sixes[attacker]) / 3, -1),
-    1,
-  );
+  const owed = Math.min(Math.max((state.rolls[attacker] / 6 - state.sixes[attacker]) / 3, -1), 1);
   const sixBoost = 0.1 * waiting + 0.022 * wait ** 2 + 0.3 * owed;
+  const consecutive = attacker === state.current ? state.consecutiveSixes : 0;
 
-  const weights = [1, 2, 3, 4, 5, 6].map((die) => {
-    const weight = 1 + (captureFaces.has(die) ? perFace : 0);
-    if (die !== 6) return weight;
-    const consecutive = attacker === state.current ? state.consecutiveSixes : 0;
-    return (weight + sixBoost) * 0.4 ** consecutive;
-  });
-  const sum = weights.reduce((a, b) => a + b, 0);
-  return weights.map((w) => Math.min(w / sum, MAX_DIE_PROBABILITY));
+  const weights = [0, 0, 0, 0, 0, 0];
+  let sum = 0;
+  for (let die = 1; die <= 6; die++) {
+    let weight = 1 + (captureMask & (1 << (die - 1)) ? perFace : 0);
+    if (die === 6) weight = (weight + sixBoost) * 0.4 ** consecutive;
+    weights[die - 1] = weight;
+    sum += weight;
+  }
+  const chances = weights.map((w) => Math.min(w / sum, MAX_DIE_PROBABILITY));
+  context.chances.set(key, chances);
+  return chances;
 }
 
 /**
@@ -87,45 +137,39 @@ function attackerChances(
  * counted roughly. Blocking pairs in between and the attacker's choice of
  * move are ignored.
  */
-/** Risks already worked out for a state, since scoring asks about the same squares repeatedly. */
-const riskCache = new WeakMap<GameState, Map<string, number>>();
-
 export function captureRisk(state: GameState, color: Color, square: number): number {
-  let cached = riskCache.get(state);
-  if (!cached) riskCache.set(state, (cached = new Map()));
+  const context = contextOf(state);
   const key = `${color}:${square}`;
-  const known = cached.get(key);
+  const known = context.risks.get(key);
   if (known !== undefined) return known;
-  const risk = captureRiskUncached(state, color, square);
-  cached.set(key, risk);
+  const risk = captureRiskUncached(state, context, color, square);
+  context.risks.set(key, risk);
   return risk;
 }
 
-function captureRiskUncached(state: GameState, color: Color, square: number): number {
+function captureRiskUncached(
+  state: GameState,
+  context: RiskContext,
+  color: Color,
+  square: number,
+): number {
   const board = boardOf(state);
   if (board.safe.has(square)) return 0;
-  const side = sideOf(state, color);
+  const { teams, blocks } = state.rules;
+  const partner = teams ? partnerOf(color) : null;
   let here = 0;
-  for (const c of side) for (const p of state.tokens[c]) if (ringIndex(board, c, p) === square) here++;
+  for (const p of state.tokens[color]) if (ringIndex(board, color, p) === square) here++;
+  if (partner !== null) {
+    for (const p of state.tokens[partner]) if (ringIndex(board, partner, p) === square) here++;
+  }
   const ownPair = here >= 2;
   // Without blocks nobody may land on a pair at all.
-  if (ownPair && !state.rules.blocks) return 0;
-
-  const distanceOf = (c: Color) => {
-    const own = sideOf(state, c);
-    return (
-      own.reduce(
-        (sum, member) =>
-          sum + state.tokens[member].reduce((total, p) => total + Math.max(p, 0), 0),
-        0,
-      ) / own.length
-    );
-  };
+  if (ownPair && !blocks) return 0;
 
   let risk = 0;
   for (const other of state.players) {
-    if (side.includes(other)) continue;
-    if (!state.rules.teams && state.ranking.includes(other)) continue;
+    if (other === color || other === partner) continue;
+    if (!teams && state.ranking.includes(other)) continue;
 
     // Whose tokens this opponent moves on their turn: their own, or their
     // partner's once they have finished. Partners sharing a square are a pair
@@ -133,10 +177,11 @@ function captureRiskUncached(state: GameState, color: Color, square: number): nu
     // attack. Group them by square: with blocks, every two on a square are a
     // locked pair and an odd one out moves alone.
     const mover =
-      state.rules.teams && state.ranking.includes(other)
-        ? sideOf(state, other).find((c) => c !== other) ?? other
-        : other;
-    const bySquare = new Map<number, { count: number; progress: number }>();
+      teams && state.ranking.includes(other) ? partnerOf(other) : other;
+    // At most four tokens, so small parallel arrays beat a Map here.
+    const squares: number[] = [];
+    const counts: number[] = [];
+    const progresses: number[] = [];
     let inYard = false;
     for (const progress of state.tokens[mover]) {
       if (progress === YARD) {
@@ -144,37 +189,47 @@ function captureRiskUncached(state: GameState, color: Color, square: number): nu
         continue;
       }
       const at = ringIndex(board, mover, progress);
-      if (at !== null) {
-        const group = bySquare.get(at) ?? { count: 0, progress };
-        group.count++;
-        bySquare.set(at, group);
+      if (at === null) continue;
+      const group = squares.indexOf(at);
+      if (group >= 0) counts[group]!++;
+      else {
+        squares.push(at);
+        counts.push(1);
+        progresses.push(progress);
       }
     }
 
-    const faces = new Set<number>();
-    const bonusFaces = new Set<number>();
-    for (const [at, { count, progress }] of bySquare) {
+    let faces = 0;
+    let bonusFaces = 0;
+    for (let g = 0; g < squares.length; g++) {
+      const at = squares[g]!;
+      const count = counts[g]!;
+      const progress = progresses[g]!;
       const distance = (square - at + board.ringSize) % board.ringSize;
       // Past the end of its path the token turns into its home column, so a
       // square just past its own start is out of reach however close it looks.
       if (distance === 0 || progress + distance > board.lastRing) continue;
       // A pair on a safe square is not locked: its tokens move alone.
-      const locked = state.rules.blocks && !board.safe.has(at);
+      const locked = blocks && !board.safe.has(at);
       const pairs = locked ? Math.floor(count / 2) : 0;
       const lone = locked ? count % 2 : count;
       // A lone token captures a lone token; only a pair captures a pair.
       if (!ownPair && lone > 0) {
-        if (distance <= 6) faces.add(distance);
-        else if (distance <= 12) bonusFaces.add(distance - 6);
+        if (distance <= 6) faces |= 1 << (distance - 1);
+        else if (distance <= 12) bonusFaces |= 1 << (distance - 7);
       }
-      if (pairs > 0 && distance <= 3) faces.add(distance * 2);
+      if (pairs > 0 && distance <= 3) faces |= 1 << (distance * 2 - 1);
     }
 
-    const chances = attackerChances(state, other, faces, distanceOf);
-    for (const die of faces) risk += chances[die - 1]!;
+    const chances = attackerChances(state, context, other, faces);
+    for (let die = 1; die <= 6; die++) {
+      if (faces & (1 << (die - 1))) risk += chances[die - 1]!;
+    }
     // Two rolls in a row: a six to close in, then the capturing face.
-    for (const die of bonusFaces) {
-      if (!faces.has(die)) risk += chances[5]! * chances[die - 1]!;
+    for (let die = 1; die <= 6; die++) {
+      if (bonusFaces & (1 << (die - 1)) && !(faces & (1 << (die - 1)))) {
+        risk += chances[5]! * chances[die - 1]!;
+      }
     }
     // Out of the yard: a six to the start square, then the bonus roll. The
     // start square itself is safe, so distance 0 never reaches here.

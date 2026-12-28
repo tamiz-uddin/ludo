@@ -1,5 +1,5 @@
 import { boardOf, legalMoves } from '@ludo/engine';
-import type { Color, GameState } from '@ludo/engine';
+import type { BoardSize, Color, GameState } from '@ludo/engine';
 import { evaluate } from './evaluate.ts';
 import type { Weights } from './evaluate.ts';
 import { EXPERTS, unpackWeights } from './expert.ts';
@@ -7,7 +7,7 @@ import type { Expertise } from './expert.ts';
 import type { Level } from './levels.ts';
 import { Network } from './network.ts';
 import { search } from './search.ts';
-import type { SearchLimits } from './search.ts';
+import type { SearchLimits, SearchStats } from './search.ts';
 import { easy, medium } from './simple.ts';
 
 /** Chosen by playing about 90 random sets of weights against each other. */
@@ -52,6 +52,42 @@ export interface BotOptions {
   /** Returns 0 up to but not including 1. Only affects the easy bot. */
   random?: () => number;
   limits?: SearchLimits;
+  /** Filled in with what the search did, for hard and expert. */
+  stats?: SearchStats;
+}
+
+/**
+ * The limits a level actually searches with on a board, given the caller's
+ * budget. On the board for six, hard and expert share the expert network, so
+ * depth is what separates them — and deeper is not better there: in the
+ * 2026-12-26 benchmark a depth-2 network bot beat medium 61% (500 games),
+ * while searching deeper than that lost to the depth-2 bot (expert at local
+ * limits won 40% of 30, at server limits 34% of 50, fixed depth 3 won 40% of
+ * 20). The six-player network was trained by judging positions, and deep
+ * max-n search amplifies its errors against five opponents. So expert is
+ * capped at the depth that measured strongest, hard one roll behind it, and
+ * the ladder stays apart in both regimes. Retraining the six-player network
+ * is the fix that could lift this cap.
+ */
+export function effectiveLimits(
+  level: Level,
+  board: BoardSize,
+  limits: SearchLimits,
+): SearchLimits {
+  if (board !== 6) return limits;
+  if (level === 'hard') return { ...limits, maxDepth: Math.min(limits.maxDepth, 1) };
+  if (level === 'expert') return { ...limits, maxDepth: Math.min(limits.maxDepth, 2) };
+  return limits;
+}
+
+/**
+ * Search budget for bots in online rooms, where every room shares one thread.
+ * Board-6 levels get their effective depths (hard 1, expert 2) inside the
+ * same 25 ms; everything else searches depth 2.
+ */
+export function onlineBotLimits(level: Level, board: BoardSize): SearchLimits {
+  if (board === 6 && level === 'hard') return { maxDepth: 1, timeMs: 25 };
+  return { maxDepth: 2, timeMs: 25 };
 }
 
 /**
@@ -64,12 +100,11 @@ export function chooseMove(state: GameState, level: Level, options: BotOptions =
   if (level === 'easy') return easy(state, moves, options.random ?? Math.random);
   if (level === 'medium') return medium(state, moves);
 
-  const limits = options.limits ?? DEFAULT_LIMITS;
+  const limits = effectiveLimits(level, state.board, options.limits ?? DEFAULT_LIMITS);
   // With six players the formula is no better than the medium bot, whatever its weights. There, hard
   // is the expert looking less far ahead.
   const six = state.board === 6;
   const network = level === 'expert' || six ? expertFor(state) : null;
-  if (!network) return search(state, (s) => evaluate(s, HARD_WEIGHTS), limits);
-  const maxDepth = level === 'expert' ? limits.maxDepth : Math.min(limits.maxDepth, 1);
-  return search(state, (s) => network.scores(s), { ...limits, maxDepth });
+  if (!network) return search(state, (s) => evaluate(s, HARD_WEIGHTS), limits, options.stats);
+  return search(state, (s) => network.scores(s), limits, options.stats);
 }

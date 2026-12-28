@@ -1,6 +1,6 @@
 import { BOARDS, YARD, boardOf, perColor, ringIndex } from './board.ts';
 import type { BoardSize, Color } from './board.ts';
-import { hasFinished, moverOf, sideOf } from './teams.ts';
+import { hasFinished, moverOf, partnerOf, sideOf } from './teams.ts';
 import { DEFAULT_RULES, RuleError } from './types.ts';
 import { validateRules } from './validate.ts';
 import type { GameEvent, GameState, Move, Result, Rules, TokenRef } from './types.ts';
@@ -64,39 +64,6 @@ export function createGame(
   };
 }
 
-/** Opponent tokens standing on a ring square. */
-function opponentsAt(state: GameState, color: Color, square: number): TokenRef[] {
-  const found: TokenRef[] = [];
-  const side = sideOf(state, color);
-  const board = boardOf(state);
-  for (const other of state.players) {
-    if (side.includes(other)) continue;
-    state.tokens[other].forEach((progress, token) => {
-      if (ringIndex(board, other, progress) === square) found.push({ color: other, token });
-    });
-  }
-  return found;
-}
-
-/** Those of these tokens that stand as a pair, with another token of their own side. */
-function pairsAmong(state: GameState, tokens: readonly TokenRef[]): TokenRef[] {
-  if (tokens.length < 2) return [];
-  return tokens.filter(({ color }) => {
-    const side = sideOf(state, color);
-    return tokens.filter((t) => side.includes(t.color)).length >= 2;
-  });
-}
-
-/** How many tokens this colour's side has on a ring square. */
-function countAt(state: GameState, color: Color, square: number): number {
-  const board = boardOf(state);
-  let count = 0;
-  for (const own of sideOf(state, color)) {
-    for (const p of state.tokens[own]) if (ringIndex(board, own, p) === square) count++;
-  }
-  return count;
-}
-
 /**
  * The token locked in a pair with this one, or null if it moves alone. Partners' tokens are never
  * locked together, because neither player could move them both. With three on a square the last one
@@ -112,44 +79,98 @@ export function pairedToken(state: GameState, color: Color, token: number): numb
   return here[here.indexOf(token) ^ 1] ?? null;
 }
 
-/** Whether a pair of opponents stands in the way. Pairs on safe squares never do. */
-function isBlocked(state: GameState, color: Color, from: number, to: number): boolean {
-  const board = boardOf(state);
-  const isPairAt = (progress: number) => {
-    const square = ringIndex(board, color, progress);
-    if (square === null || board.safe.has(square)) return false;
-    return pairsAmong(state, opponentsAt(state, color, square)).length > 0;
-  };
-  if (!state.rules.blocks) return isPairAt(to);
-  for (let p = from + 1; p < to; p++) if (isPairAt(p)) return true;
-  // Leaving a pair's square would pass it. Two together may, or two pairs could hold each other forever.
-  return isPairAt(from) && countAt(state, color, ringIndex(board, color, from)!) < 2;
-}
-
-/** Moves available for the pending roll. Empty outside the 'move' phase. */
+/**
+ * Moves available for the pending roll. Empty outside the 'move' phase.
+ *
+ * This runs inside bot search thousands of times per move, so the board is
+ * indexed once per call (opponents by square, squares holding an opposing
+ * pair, own-side counts) instead of rescanning every token for every token.
+ */
 export function legalMoves(state: GameState): Move[] {
   const { die } = state;
   if (state.phase !== 'move' || die === null) return [];
   const color = moverOf(state);
   const board = boardOf(state);
+  const { teams, blocks } = state.rules;
+  const side = sideOf(state, color);
+  const sameSide = (a: Color, b: Color) => a === b || (teams && partnerOf(a) === b);
 
+  const opponents = new Map<number, TokenRef[]>();
+  for (const other of state.players) {
+    if (side.includes(other)) continue;
+    const tokens = state.tokens[other];
+    for (let token = 0; token < tokens.length; token++) {
+      const square = ringIndex(board, other, tokens[token]!);
+      if (square === null) continue;
+      const list = opponents.get(square);
+      if (list) list.push({ color: other, token });
+      else opponents.set(square, [{ color: other, token }]);
+    }
+  }
+  // Squares where an opposing pair stands. Pairs on safe squares never block or spare.
+  const pairSquares = new Set<number>();
+  for (const [square, list] of opponents) {
+    if (list.length < 2 || board.safe.has(square)) continue;
+    outer: for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        if (sameSide(list[i]!.color, list[j]!.color)) {
+          pairSquares.add(square);
+          break outer;
+        }
+      }
+    }
+  }
+  const ownCounts = new Map<number, number>();
+  for (const own of side) {
+    for (const progress of state.tokens[own]) {
+      const square = ringIndex(board, own, progress);
+      if (square !== null) ownCounts.set(square, (ownCounts.get(square) ?? 0) + 1);
+    }
+  }
+  const pairAt = (progress: number) => {
+    const square = ringIndex(board, color, progress);
+    return square !== null && pairSquares.has(square);
+  };
+  const isBlocked = (from: number, to: number) => {
+    if (!blocks) return pairAt(to);
+    for (let p = from + 1; p < to; p++) if (pairAt(p)) return true;
+    // Leaving a pair's square would pass it. Two together may, or two pairs could hold each other forever.
+    if (!pairAt(from)) return false;
+    return (ownCounts.get(ringIndex(board, color, from)!) ?? 0) < 2;
+  };
+
+  const mine = state.tokens[color];
   const moves: Move[] = [];
-  state.tokens[color].forEach((from, token) => {
-    if (from === YARD && die !== 6) return;
-    const pairedWith = pairedToken(state, color, token);
-    if (pairedWith !== null && die % 2 !== 0) return;
+  for (let token = 0; token < mine.length; token++) {
+    const from = mine[token]!;
+    if (from === YARD && die !== 6) continue;
+    let pairedWith: number | null = null;
+    if (blocks) {
+      const square = ringIndex(board, color, from);
+      if (square !== null && !board.safe.has(square)) {
+        const here: number[] = [];
+        for (let i = 0; i < mine.length; i++) if (mine[i] === from) here.push(i);
+        pairedWith = here[here.indexOf(token) ^ 1] ?? null;
+      }
+    }
+    if (pairedWith !== null && die % 2 !== 0) continue;
     const to = from === YARD ? 0 : from + (pairedWith === null ? die : die / 2);
-    if (to > board.home) return;
-    if (isBlocked(state, color, from, to)) return;
+    if (to > board.home) continue;
+    if (isBlocked(from, to)) continue;
 
     const square = ringIndex(board, color, to);
-    const there = square === null || board.safe.has(square) ? [] : opponentsAt(state, color, square);
+    const there = square === null || board.safe.has(square) ? [] : (opponents.get(square) ?? []);
     // Only a pair captures a pair. With three or more opponents on the square the
     // same rule decides it: a pair landing there captures every one of them,
     // while a lone token captures none and is held on the square (see isBlocked).
-    const spared = pairedWith === null ? pairsAmong(state, there) : [];
-    moves.push({ color, token, from, to, pairedWith, captures: there.filter((t) => !spared.includes(t)) });
-  });
+    const captures =
+      pairedWith !== null
+        ? [...there]
+        : there.filter(
+            (t) => there.filter((o) => sameSide(o.color, t.color)).length < 2,
+          );
+    moves.push({ color, token, from, to, pairedWith, captures });
+  }
   return moves;
 }
 
@@ -190,11 +211,24 @@ function after(events: readonly GameEvent[], result: Result): Result {
   return { state: result.state, events: [...events, ...result.events] };
 }
 
+/** A roll applied, with the moves it allows (empty when the turn passes on). */
+export interface RollOutcome extends Result {
+  readonly moves: Move[];
+}
+
 /**
  * Apply a die value for the current player. The caller supplies the value, so
  * online games can roll on the server with a secure source.
  */
 export function applyRoll(state: GameState, value: number): Result {
+  return rollOutcome(state, value);
+}
+
+/**
+ * As applyRoll, but also returns the legal moves for the roll, so callers that
+ * need them (bot search, for every dice face) do not work them out a second time.
+ */
+export function rollOutcome(state: GameState, value: number): RollOutcome {
   if (state.phase !== 'roll') throw new RuleError('WRONG_PHASE', 'It is not time to roll');
   if (!Number.isInteger(value) || value < 1 || value > 6) {
     throw new RuleError('INVALID_DIE', 'A die value must be a whole number from 1 to 6');
@@ -212,14 +246,15 @@ export function applyRoll(state: GameState, value: number): Result {
 
   if (state.rules.threeSixesForfeit && consecutiveSixes === 3) {
     events.push({ type: 'forfeited', color });
-    return after(events, passTurn({ ...state, ...counts }));
+    return { ...after(events, passTurn({ ...state, ...counts })), moves: [] };
   }
 
   const rolled: GameState = { ...state, phase: 'move', die: value, consecutiveSixes, ...counts };
-  if (legalMoves(rolled).length > 0) return { state: rolled, events };
+  const moves = legalMoves(rolled);
+  if (moves.length > 0) return { state: rolled, events, moves };
 
   events.push({ type: 'noMove', color });
-  return after(events, value === 6 ? rollAgain(rolled) : passTurn(rolled));
+  return { ...after(events, value === 6 ? rollAgain(rolled) : passTurn(rolled)), moves: [] };
 }
 
 /** Play the pending roll with one of the current player's tokens (0 to 3). */
@@ -227,6 +262,16 @@ export function applyMove(state: GameState, token: number): Result {
   if (state.phase !== 'move') throw new RuleError('WRONG_PHASE', 'There is no roll to play');
   const move = legalMoves(state).find((m) => m.token === token);
   if (!move) throw new RuleError('ILLEGAL_MOVE', 'That token cannot move');
+  return applyKnownMove(state, move);
+}
+
+/**
+ * Play a move already known to be legal (from legalMoves or rollOutcome),
+ * without working the legal moves out again. Bot search does this per node.
+ * The caller is trusted: an illegal move here is not checked.
+ */
+export function applyKnownMove(state: GameState, move: Move): Result {
+  const { token } = move;
 
   const { rules, current } = state;
   const { color } = move;
