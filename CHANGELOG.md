@@ -6,6 +6,11 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The board stays turned the way the player leaves it, instead of turning back
+  after three seconds.
+
 ## [0.1.0] - 2026-12-26
 
 First versioned release. The game itself already existed; this release is the

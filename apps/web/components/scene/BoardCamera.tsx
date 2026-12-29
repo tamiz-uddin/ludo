@@ -8,7 +8,6 @@ import {
   dragTurn,
   extentOf,
   fitView,
-  homeTurn,
   restingTurn,
 } from '../../lib/camera.ts';
 import type { DragKind, Spot } from '../../lib/camera.ts';
@@ -42,7 +41,7 @@ const DRAG_PIXELS = 8;
 /** How quickly the board catches up with a finger, and how gently it stops when let go. */
 const FOLLOW = 26;
 const COAST = 5;
-/** How long the board stays turned or zoomed in after it is let go. */
+/** How long the board stays zoomed in after it is let go. */
 const RETURN_MS = 3000;
 
 interface Finger {
@@ -53,8 +52,8 @@ interface Finger {
 /**
  * Holds the camera, so that dragging feels like turning a real board on a table. The spot under
  * the finger stays under the finger, and the board coasts to a stop when let go.
- * The whole board stays on screen at every angle. Left alone, it turns back and zooms out again, so
- * the player's yard is never left upside down or out of sight.
+ * The whole board stays on screen at every angle. It stays turned the way the player left it, but
+ * left alone it zooms out again, so no yard is left out of sight.
  */
 export function BoardCamera() {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
@@ -127,10 +126,9 @@ export function BoardCamera() {
     let returning: ReturnType<typeof setTimeout> | undefined;
     const returnSoon = () => {
       clearTimeout(returning);
-      // Reduced motion: the board stays where the player left it, with no auto-return spin.
+      // Reduced motion: the board stays where the player left it, with no zooming out by itself.
       if (reducedMotion()) return;
       returning = setTimeout(() => {
-        goal.current.turn = homeTurn(goal.current.turn);
         goal.current.zoom = 1;
         rate.current = COAST;
         invalidate();

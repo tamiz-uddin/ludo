@@ -94,7 +94,7 @@ The browser tests build into `.next-e2e`, so they do not disturb a server you ha
 
 When only one token can move,
 it moves by itself. Drag the board to turn it, pull it up or down from
-the top or bottom to tilt it, and pinch or scroll to zoom. Three seconds after you let go, it turns back and zooms out. The menu has sound and graphics settings.
+the top or bottom to tilt it, and pinch or scroll to zoom. The board stays turned the way you leave it; three seconds after you let go, it zooms back out. The menu has sound and graphics settings.
 Besides the recordings, `apps/web/lib/funny.ts` makes cartoon sounds in code, for sixes, wasted rolls, pairs and chat reactions.
 Automatic graphics drops shadows, reflections and most particles when the opening sweep or two dice rolls in a row run
 below 35 frames a second, and makes the picture coarser if that is not enough. It remembers a slow device for a week, and

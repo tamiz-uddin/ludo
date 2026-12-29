@@ -54,7 +54,7 @@ export function HowToPlayContent() {
       <Section title="Camera">
         <p>
           Drag the board to turn and tilt it. Pinch, or use the mouse wheel, to zoom; twist with
-          two fingers to turn. Left alone, the board settles back by itself.
+          two fingers to turn. The board stays the way you turn it, and zooms back out by itself.
         </p>
       </Section>
     </div>
