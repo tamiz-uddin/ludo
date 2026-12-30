@@ -3,6 +3,7 @@ import {
   PHOTO_PREFERENCES,
   PROTOCOL_VERSION,
   REACTIONS,
+  animationMs,
   containsAbuse,
   isReservedName,
   maskAbuse,
@@ -20,6 +21,9 @@ const RULES = {
   bonusOnHome: true,
   playForPlaces: true,
   livelyDice: true,
+  captureToGoHome: false,
+  headStart: false,
+  oneHomeWins: false,
 } as const;
 
 const PLAYER = '0123456789abcdef'.repeat(2);
@@ -210,6 +214,25 @@ describe('boards and rules', () => {
     // An older client may not send tokensToFinish at all.
     const { tokensToFinish: _dropped, ...older } = RULES;
     expect(ok('room:create', { name: 'A', rules: older }).rules.tokensToFinish).toBe(4);
+  });
+
+  it('takes the rules of every mode, and classic ones from a client that knows no modes', () => {
+    const quick = { ...RULES, captureToGoHome: true, headStart: true, oneHomeWins: true };
+    expect(ok('room:create', { name: 'A', rules: quick }).rules).toEqual(quick);
+    const { captureToGoHome: _a, headStart: _b, oneHomeWins: _c, ...older } = RULES;
+    expect(ok('room:create', { name: 'A', rules: older }).rules).toEqual(RULES);
+    bad('room:create', { name: 'A', rules: { ...RULES, oneHomeWins: 1 } });
+  });
+
+  it('times a move by its squares, also when it goes round again', () => {
+    const moved = (from: number, to: number) =>
+      [
+        { type: 'moved', move: { color: 'red', token: 0, from, to, pairedWith: null, captures: [] } },
+      ] as const;
+    const hop = animationMs(moved(3, 4), 4);
+    expect(hop).toBeGreaterThan(0);
+    expect(animationMs(moved(48, 1), 4)).toBe(5 * hop);
+    expect(animationMs(moved(75, 2), 6)).toBe(5 * hop);
   });
 
   it('defaults quick match length by board, and only matches like with like', () => {

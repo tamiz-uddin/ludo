@@ -3,6 +3,9 @@
 This repeats packages/engine and src/network.ts in JAX. `check.py` compares the two, so run it after
 any change to the rules there or here. Everything is written for one game, to be used with `jax.vmap`.
 
+Only the classic rules are here. The master and quick modes (captureToGoHome, headStart and oneHomeWins
+in types.ts) are not, since no expert has been trained for them.
+
 A state here is always waiting for a roll, and nobody has won yet. That is all training needs.
 """
 from typing import NamedTuple
@@ -138,7 +141,9 @@ def legal_moves(k: Kind, s: State, counts, die) -> Moves:
     legal = (start != NONE) & ((start != YARD) | (die == 6)) & ~(paired & (die % 2 == 1)) & (to <= k.home) & ~blocked
 
     there = ~mine[None, :, None] & (squares(k, s.tokens)[None] == target[:, None, None]) & ~safe[target][:, None, None]
-    spared = ~paired[:, None] & (counts[:, target].T >= 2)
+    # Landing together makes a pair, and so does joining another token of your side.
+    makes_pair = paired | (counts[me][target] > 0)
+    spared = ~makes_pair[:, None] & (counts[:, target].T >= 2)
     captured = there & ~spared[:, :, None]
     return Moves(legal, to, jnp.eye(TOKENS, dtype=bool) | (partner & paired[:, None]), captured)
 
@@ -264,7 +269,7 @@ def capture_risk(k: Kind, s: State, counts):
     share that opponent's one roll, so what counts is the set of faces that capture, not how
     many tokens could: a locked pair needs an even roll and goes half as far, a third token
     on its square is free and moves alone, a pair of your own falls only to an opposing pair,
-    and a token in the yard joins in only by a six to its start square and then the exact
+    landing together or completed by a token joining one that waits there, and a token in the yard joins in only by a six to its start square and then the exact
     bonus roll, once per colour. Faces past 6 need a bonus chain, counted roughly.
     """
     seat = jnp.arange(k.seats)
@@ -300,7 +305,9 @@ def capture_risk(k: Kind, s: State, counts):
     lone = jnp.where(locked, group % 2, group)
     # A lone token captures a lone token, within 6 on the roll or 7 to 12 through a bonus
     # chain; only a pair captures a pair, and a pair goes half the roll, so at most 3.
-    lone_reaches = reached & (lone > 0) & ~own_pair[:, :, None, None]
+    joins = jnp.moveaxis(counts[:, at], 0, 2) > 0
+    can_take = ~own_pair[:, :, None] | joins
+    lone_reaches = reached & (lone > 0) & can_take[:, :, :, None]
     pair_reaches = reached & (pairs > 0)
     faces = jnp.stack([lone_reaches[:, :, :, die - 1]
                        | (pair_reaches[:, :, :, die // 2 - 1] if die % 2 == 0 else False)
@@ -335,7 +342,7 @@ def capture_risk(k: Kind, s: State, counts):
     # itself is safe, so a distance of 0 never counts.
     from_yard = (at[:, :, None] - mover_seat[None, None, :] * 13) % k.ring
     yard_roll = jnp.take_along_axis(chance, jnp.clip(from_yard - 1, 0, 5)[:, :, :, None], -1)[:, :, :, 0]
-    risk = risk + jnp.where(in_yard[None, None, :] & ~own_pair[:, :, None]
+    risk = risk + jnp.where(in_yard[None, None, :] & can_take
                             & (from_yard >= 1) & (from_yard <= 6), chance[:, :, :, 5] * yard_roll, 0)
 
     enemy = ~jax.vmap(lambda c: side_of(k, c))(seat)

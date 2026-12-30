@@ -738,7 +738,7 @@ export class Room {
     this.game = result.state;
     this.seq++;
     this.reportWin();
-    const animation = animationMs(result.events) * this.config.pace;
+    const animation = animationMs(result.events, this.board) * this.config.pace;
     this.deadline = Date.now() + animation + this.config.turnMs;
     this.schedule(animation);
     this.hooks.onUpdate({

@@ -89,6 +89,28 @@ test.describe('with reduced motion', () => {
   });
 });
 
+test('a quick game ends with the first token home', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    localStorage.setItem('ludo.settings', JSON.stringify({ sound: true, graphics: 'low' }));
+  });
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.getByRole('radio', { name: 'Quick', exact: true }).first().check({ force: true });
+  await expect(page.getByText(/the first token home wins/).first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('setup.png') });
+  await page.getByLabel('Yellow player').selectOption('hard');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.locator('header')).toContainText('0/1 home');
+  await expect(page.locator('header')).toContainText('Needs a capture');
+  await page.screenshot({ path: testInfo.outputPath('board.png') });
+
+  await playToEnd(page);
+  await expect(page.getByRole('heading', { name: / wins$/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('results.png') });
+  expect(errors).toEqual([]);
+});
+
 test('a team game ends with both partners winning', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => {

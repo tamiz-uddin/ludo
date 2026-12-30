@@ -288,8 +288,19 @@ front of Nginx, set up Nginx's `real_ip` module too, or the limits per visitor w
 - Two tokens of one colour on any other square are a pair. They are locked, and move together by half of a 2, 4 or 6, until
   they reach a safe square or the home column. A third token there moves alone.
 - Opponents cannot pass a pair, not even with a pair of their own. Pairs on safe squares do not stop anyone.
-- Only a pair can capture a pair. A lone token can land on one, but nothing happens, and it cannot go on until the pair has.
+- Only a pair can capture a pair. It can land there together, or be made there: a lone token that lands on a pair captures
+  nothing and cannot go on until the pair has, but a second token joining it completes a pair and captures.
 - The rule for pairs can be turned off. Then tokens always move alone, and opponents can pass a pair but not land on it.
+
+Those are the classic rules. Two more modes, known from other Ludo apps, can be chosen for games on one device and for
+rooms, on either board and in teams. Quick match is always classic.
+
+- Master: a player's home column stays shut until they capture a token. Until then, a token that reaches it goes round the
+  ring again. It cannot stop on the square before its own start, so a roll that would end there cannot be played.
+- Quick: as master, but half of everyone's tokens begin on their start square, and the first token home wins. There is no
+  second or third place.
+- In a team game a capture by either partner opens both columns, and in a quick one both partners need one token home. Once
+  a player has theirs, their other tokens leave the game.
 
 Two against two is a separate game type for four players. Partners sit opposite each other: red with yellow, and green
 with blue. It changes these rules:

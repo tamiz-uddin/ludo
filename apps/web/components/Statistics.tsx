@@ -24,7 +24,7 @@ function percent(chance: number): string {
  * Everyone's chances now. Keeps the last answer until the next is ready, so
  * nothing flickers, and says when the figures on screen are stale.
  */
-function useChances(game: GameState): { chances: Chances | null; stale: boolean } {
+function useChances(game: GameState): { chances: Chances | null; stale: boolean; ready: boolean } {
   const [result, setResult] = useState<{ forGame: GameState; chances: Chances | null } | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +35,7 @@ function useChances(game: GameState): { chances: Chances | null; stale: boolean 
       cancelled = true;
     };
   }, [game]);
-  return { chances: result?.chances ?? null, stale: result !== null && result.forGame !== game };
+  return { chances: result?.chances ?? null, stale: result !== null && result.forGame !== game, ready: result !== null };
 }
 
 /** How far a player's tokens have come, from 0 to 1. */
@@ -43,6 +43,7 @@ function progressOf(game: GameState, color: Color): number {
   const tokens = game.tokens[color];
   // From the yard, at -1, to home.
   const steps = boardOf(game).home + 1;
+  if (game.rules.oneHomeWins) return (Math.max(...tokens) + 1) / steps;
   return tokens.reduce((sum, progress) => sum + progress + 1, 0) / (tokens.length * steps);
 }
 
@@ -115,7 +116,7 @@ function Player({ game, color, chance }: { game: GameState; color: Color; chance
 
 function Panel() {
   const game = useGame((s) => s.game)!;
-  const { chances, stale } = useChances(game);
+  const { chances, stale, ready } = useChances(game);
   const over = game.phase === 'over';
   const someoneWon = !game.rules.teams && game.ranking.length > 0;
   return (
@@ -131,10 +132,10 @@ function Panel() {
       </p>
       {!over && chances === null && (
         <p role="status" className="mb-3 text-sm text-muted">
-          Estimating chances…
+          {ready ? 'There is no estimate of the chances for this game.' : 'Estimating chances…'}
         </p>
       )}
-      {!over && stale && (
+      {!over && stale && chances !== null && (
         <p role="status" className="mb-3 text-sm text-brass">
           Updating chances for the latest move…
         </p>

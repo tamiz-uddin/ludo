@@ -1,6 +1,6 @@
 'use client';
 
-import { YARD, boardOf, legalMoves, moverOf, partnerOf } from '@ludo/engine';
+import { YARD, boardOf, canGoHome, legalMoves, moverOf, partnerOf } from '@ludo/engine';
 import type { Board, Color } from '@ludo/engine';
 import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
@@ -46,7 +46,7 @@ function PlayerChip({ color, crowded }: { color: Color; crowded: boolean }) {
   const { file, region } = starFor(color, photoPrefs[color], game.captures[color], deal);
   const viewer = useGame(selectViewer);
   const home = game.tokens[color].filter((p) => p === boardOf(game).home).length;
-  const needed = game.rules.tokensToFinish;
+  const needed = game.rules.oneHomeWins ? 1 : game.rules.tokensToFinish;
   const side = game.rules.teams && sideNote(color, viewer);
   const absence =
     (online && !online.connected && 'Offline') ||
@@ -56,6 +56,7 @@ function PlayerChip({ color, crowded }: { color: Color; crowded: boolean }) {
     side || (seat !== 'person' && LEVEL_LABEL[seat]),
     you && 'You',
     absence,
+    !canGoHome(game, color) && 'Needs a capture',
   ].filter((note) => typeof note === 'string');
   return (
     <li

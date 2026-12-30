@@ -1,8 +1,19 @@
-import { DEFAULT_RULES, SIX_PLAYER_RULES } from '@ludo/engine';
+import { DEFAULT_RULES, SIX_PLAYER_RULES, modeOf } from '@ludo/engine';
 import type { BoardSize, Rules } from '@ludo/engine';
+import { MODE_LABEL } from './ModeField.tsx';
 
 const OPTIONS: {
-  key: Exclude<keyof Rules, 'tokensToFinish' | 'teams' | 'bonusOnCapture' | 'bonusOnHome'>;
+  key: Exclude<
+    keyof Rules,
+    | 'tokensToFinish'
+    | 'teams'
+    | 'bonusOnCapture'
+    | 'bonusOnHome'
+    // Set together by the mode.
+    | 'captureToGoHome'
+    | 'headStart'
+    | 'oneHomeWins'
+  >;
   label: string;
   description: string;
 }[] = [
@@ -10,13 +21,13 @@ const OPTIONS: {
     key: 'livelyDice',
     label: 'Lively dice',
     description:
-      'A six, and a roll that captures, are more likely when you are behind or have waited a long time. Turn it off for even dice, where every number is equally likely.',
+      'A roll that captures comes up about 30% of the time instead of 17%, and more when you are behind. A six is likelier after a long wait. Turn it off for even dice, where every number is equally likely.',
   },
   {
     key: 'blocks',
     label: 'Pairs',
     description:
-      'Two of your tokens on one square form a pair. They move together, by half of an even roll, and nobody can pass or capture them except another pair.',
+      'Two of your tokens on one square form a pair. They move together, by half of an even roll. No opponent can pass them, and only another pair can capture them: one that lands together, or one made on their square.',
   },
   {
     key: 'threeSixesForfeit',
@@ -36,9 +47,10 @@ export const STANDARD_RULES: Readonly<Record<BoardSize, Readonly<Rules>>> = {
   6: SIX_PLAYER_RULES,
 };
 
-/** Team games have no second or third place. */
-const optionsFor = ({ teams }: Rules) =>
-  OPTIONS.filter(({ key }) => !teams || key !== 'playForPlaces');
+/** Team games and quick mode have no second or third place. */
+const hasPlaces = ({ teams, oneHomeWins }: Rules) => !teams && !oneHomeWins;
+const optionsFor = (rules: Rules) =>
+  OPTIONS.filter(({ key }) => hasPlaces(rules) || key !== 'playForPlaces');
 
 export function rulesSummary(rules: Rules, board: BoardSize = 4): string {
   const standard = STANDARD_RULES[board];
@@ -48,12 +60,14 @@ export function rulesSummary(rules: Rules, board: BoardSize = 4): string {
 
 /** The rules in one plain line, for lobbies and invite summaries. */
 export function rulesDescription(rules: Rules, board: BoardSize = 4): string {
+  const mode = modeOf(rules);
   const parts = [
+    ...(mode === 'classic' ? [] : [`${MODE_LABEL[mode]} mode`]),
     rules.livelyDice ? 'Lively dice' : 'Even dice',
     rules.blocks ? 'Pairs on' : 'No pairs',
     rules.threeSixesForfeit ? 'Three sixes lose the turn' : 'No three-sixes penalty',
   ];
-  if (!rules.teams && rules.playForPlaces) parts.push('Play for places');
+  if (hasPlaces(rules) && rules.playForPlaces) parts.push('Play for places');
   if (board === 6) {
     parts.push(rules.tokensToFinish === 4 ? 'Long game, 4 tokens' : 'Short game, 2 tokens');
   }

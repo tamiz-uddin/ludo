@@ -13,6 +13,7 @@ import { GameTypeField } from './GameTypeField.tsx';
 import type { GameType } from './GameTypeField.tsx';
 import type { Table } from './HomeBoard.tsx';
 import { LengthField } from './LengthField.tsx';
+import { ModeField } from './ModeField.tsx';
 import { PhotoField } from './PhotoField.tsx';
 import { PublicRooms } from './PublicRooms.tsx';
 import { RulesFields, STANDARD_RULES, rulesDescription, rulesSummary } from './RulesFields.tsx';
@@ -255,7 +256,7 @@ export function OnlineForm({
             leaving a match early counts as a loss, and strangers in quick or open rooms can chat
             with you.
             {(invite ? (summary?.rules.livelyDice ?? true) : true) &&
-              ' Lively dice are on: a six and a capturing roll are more likely when a player is behind.'}
+              ' Lively dice are on: a capturing roll is likelier than on even dice, most of all for a player who is behind, and so is a six after a long wait.'}
           </p>
         </div>
       </div>
@@ -271,9 +272,9 @@ export function OnlineForm({
               Quick match
             </h2>
             <p className="text-sm text-muted">
-              Play whoever is online now, with fixed standard rules
+              Play whoever is online now, with the classic rules
               {teams ? ' for 2 vs 2' : board === 6 ? ' on the six-player board' : ''}: lively dice,
-              pairs, and three sixes lose the turn. Create a room below to change the rules.
+              pairs, and three sixes lose the turn. Create a room below for other modes and rules.
             </p>
             {board === 6 && (
               <div>
@@ -322,6 +323,7 @@ export function OnlineForm({
               A room for friends, with your own rules.
               {board === 6 && ' Six players have their own board, and two or more can start.'}
             </p>
+            <ModeField rules={rules} onChange={setRules} name="room-mode" />
             <Expander
               title="Room settings"
               summary={`${rulesSummary(rules, board)}, ${listed ? 'open' : 'private'}`}

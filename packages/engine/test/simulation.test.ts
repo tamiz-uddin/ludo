@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   BOARDS,
   COLORS,
+  MODES,
   SIX_PLAYER_RULES,
   YARD,
   applyMove,
   applyRoll,
   boardOf,
+  canGoHome,
   createGame,
   legalMoves,
   partnerOf,
@@ -36,6 +38,11 @@ function problem(state: GameState): string | null {
         return `opponents share square ${square}`;
       }
       owner.set(square, color);
+    }
+  }
+  for (const color of state.players) {
+    if (!canGoHome(state, color) && state.tokens[color].some((p) => p > board.lastRing)) {
+      return `${color} is past a home column that is shut`;
     }
   }
   if ((state.phase === 'move') !== (state.die !== null)) return 'die does not match phase';
@@ -106,6 +113,24 @@ describe('random full games', () => {
       for (const color of ranking.slice(0, 2)) expect(tokens[color]).toEqual([HOME, HOME, HOME, HOME]);
     }
   });
+
+  // Random players keep going round without capturing for longer than any real ones would.
+  for (const mode of ['master', 'quick'] as const) {
+    it.each([
+      ['two players', ['red', 'yellow'], {}, 4],
+      ['four players', COLORS, {}, 4],
+      ['teams', COLORS, { teams: true }, 4],
+      ['six players', BOARDS[6].colors, SIX_PLAYER_RULES, 6],
+    ] as const)(`always finish in ${mode} mode, with %s`, { timeout: 60_000 }, (_, players, rules, board) => {
+      for (let seed = 1; seed <= 200; seed++) {
+        const end = simulate(players, { ...rules, ...MODES[mode], blocks: seed % 2 === 0 }, seed, board);
+        const winner = end.ranking[0]!;
+        const home = end.tokens[winner].filter((p) => p === boardOf(end).home).length;
+        expect(home).toBe(mode === 'quick' ? 1 : end.rules.tokensToFinish);
+        expect(canGoHome(end, winner)).toBe(true);
+      }
+    });
+  }
 
   it('replays identically from the same seed, and survives JSON', () => {
     const end = simulate(COLORS, { blocks: true }, 42);

@@ -15,6 +15,7 @@ import { Badge } from './Badge.tsx';
 import { Expander } from './Expander.tsx';
 import { GameTypeField } from './GameTypeField.tsx';
 import type { GameType } from './GameTypeField.tsx';
+import { ModeField } from './ModeField.tsx';
 import { PhotoField } from './PhotoField.tsx';
 import { RulesFields, rulesSummary } from './RulesFields.tsx';
 import type { Table } from './HomeBoard.tsx';
@@ -111,6 +112,7 @@ export function SetupForm({ onTable, active = true }: { onTable: (table: Table) 
         value={teams ? 'teams' : 'four'}
         onChange={(type) => setRules({ ...rules, teams: type === 'teams' })}
       />
+      <ModeField rules={rules} onChange={setRules} />
 
       <fieldset className="min-w-0">
         <legend className="mb-3 font-semibold">Players</legend>

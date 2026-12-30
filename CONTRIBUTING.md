@@ -48,6 +48,10 @@ change the rules, the dice odds or the network, mirror the change in
     node scripts/cases.ts /tmp/cases.json
     python gpu/check.py /tmp/cases.json
 
+The Python copy has only the classic rules, because no expert has been trained
+for the master and quick modes. Mirror `captureToGoHome`, `headStart` and
+`oneHomeWins` there before training one.
+
 Dice changes must keep the disclosure in the README true: lively dice are
 disclosed to players, can be turned off, and no face may exceed a 45% chance.
 

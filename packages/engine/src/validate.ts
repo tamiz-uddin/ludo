@@ -11,6 +11,9 @@ const BOOLEAN_RULES = [
   'bonusOnHome',
   'playForPlaces',
   'livelyDice',
+  'captureToGoHome',
+  'headStart',
+  'oneHomeWins',
 ] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -124,7 +127,9 @@ export function validateGameState(state: unknown): string[] {
     tokens !== null &&
     Array.isArray(tokens[color]) &&
     (tokens[color] as unknown[]).length > 0 &&
-    (tokens[color] as unknown[]).every((p) => p === home);
+    (rules?.oneHomeWins === true
+      ? (tokens[color] as unknown[]).includes(home)
+      : (tokens[color] as unknown[]).every((p) => p === home));
 
   if (!isColor(state.current) || !players.includes(state.current)) {
     problems.push(`current must be one of the players, got ${String(state.current)}`);
@@ -184,7 +189,7 @@ export function validateGameState(state: unknown): string[] {
   }
   if (phase === 'over') {
     if (ranking.length === 0) problems.push('a finished game needs a ranking');
-    // The winner (both winners, in a team game) brought every token home. Later
+    // The winner (both winners, in a team game) brought home what the rules ask. Later
     // places may simply have been left standing when the game ended.
     const winners = rules?.teams === true ? ranking.slice(0, 2) : ranking.slice(0, 1);
     for (const color of winners) {

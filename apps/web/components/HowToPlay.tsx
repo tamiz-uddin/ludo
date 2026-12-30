@@ -25,20 +25,34 @@ export function HowToPlayContent() {
         <p>
           Landing on an opponent sends their token back to their yard, and each capture puts a new
           star photo in yours. Rolling a six, capturing, or getting a token home gives you another
-          roll. Starred squares are safe: nobody can be captured there.
+          roll. Starred squares and the start squares are safe: nobody can be captured there.
+        </p>
+        <p>
+          The last step home needs an exact roll. Three sixes in a row lose the turn, unless that
+          rule is off.
+        </p>
+      </Section>
+      <Section title="Modes">
+        <p>
+          <strong>Classic</strong> is the game above. In <strong>Master</strong>, your home column
+          stays shut until you capture a token; until then, your tokens go round again.{' '}
+          <strong>Quick</strong> is Master with half of your tokens already out, and the first
+          token home wins.
         </p>
       </Section>
       <Section title="Pairs">
         <p>
           With pairs on, two of your tokens on one square move together by half of an even roll.
-          Nobody can pass them, and only another pair can capture them. They split up again on a
-          safe square.
+          No opponent can pass them, and only another pair can capture them. A lone token that
+          lands on an opponent&rsquo;s pair is stuck there until the pair moves on, but if a second
+          one joins it, they make a pair and capture. Pairs split up
+          again on a safe square or in the home column.
         </p>
       </Section>
       <Section title="Lively dice">
         <p>
-          Lively dice are not even: a six, and a roll that captures, come up a little more often
-          when you are behind or have waited a long time, so games stay close. The same rule
+          Lively dice are not even. A number that captures comes up about 30% of the time instead
+          of 17%, and more when you are behind. A six is likelier after a long wait. The same rule
           applies to everyone, bots included. In a room you create, turn lively dice off for even
           dice. Match statistics show your current chance of a six.
         </p>

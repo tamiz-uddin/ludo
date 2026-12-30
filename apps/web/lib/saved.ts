@@ -72,6 +72,9 @@ export function validateSavedGame(value: unknown): SavedGame | null {
       'bonusOnHome',
       'playForPlaces',
       'livelyDice',
+      'captureToGoHome',
+      'headStart',
+      'oneHomeWins',
     ]) {
       if (rules[rule] !== undefined && typeof rules[rule] !== 'boolean') return null;
     }

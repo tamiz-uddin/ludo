@@ -33,6 +33,17 @@ describe.each(COLORS)('board layout seen by %s', (near) => {
     expect(distance(path[55]!, [0, 0])).toBe(2);
   });
 
+  it.each(COLORS)('takes %s round again square by square, past its own home column', (color) => {
+    const path = [spot(color, 0, 48), ...route(color, 0, 48, 2)];
+    expect(path).toHaveLength(7);
+    path.slice(1).forEach((point, i) => {
+      expect(distance(point, path[i]!)).toBeLessThanOrEqual(Math.SQRT2);
+      expect(distance(point, path[i]!)).toBeGreaterThanOrEqual(1);
+    });
+    for (const point of path) expect(ring).toContainEqual(point);
+    expect(path.at(-1)).toEqual(spot(color, 0, 2));
+  });
+
   it('agrees with the engine on shared squares', () => {
     for (const color of COLORS) {
       for (let p = 0; p <= 50; p++) expect(spot(color, 0, p)).toEqual(ring[ringIndex(BOARDS[4], color, p)!]);

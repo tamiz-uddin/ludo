@@ -16,15 +16,21 @@ export function sideOf(state: Pick<GameState, 'rules'>, color: Color): readonly 
   return state.rules.teams ? [color, partnerOf(color)] : [color];
 }
 
-/** Whether a colour in play has brought all its tokens home. */
+/** Whether a colour in play has brought home all its tokens, or the one that oneHomeWins asks for. */
 export function hasFinished(
-  state: Pick<GameState, 'board' | 'tokens' | 'players'>,
+  state: Pick<GameState, 'board' | 'rules' | 'tokens' | 'players'>,
   color: Color,
 ): boolean {
   if (!state.players.includes(color)) return false;
   const { home } = boardOf(state);
   const tokens = state.tokens[color];
+  if (state.rules.oneHomeWins) return tokens.includes(home);
   return tokens.length > 0 && tokens.every((p) => p === home);
+}
+
+/** Whether a colour's home column is open to it. See captureToGoHome. */
+export function canGoHome(state: Pick<GameState, 'rules' | 'captures'>, color: Color): boolean {
+  return !state.rules.captureToGoHome || sideOf(state, color).some((c) => state.captures[c] > 0);
 }
 
 /** Whose tokens the current player moves: their own, or their partner's once they have finished. */

@@ -1,6 +1,6 @@
 import { BOARDS, YARD, boardOf, perColor, ringIndex } from './board.ts';
 import type { BoardSize, Color } from './board.ts';
-import { hasFinished, moverOf, partnerOf, sideOf } from './teams.ts';
+import { canGoHome, hasFinished, moverOf, partnerOf, sideOf } from './teams.ts';
 import { DEFAULT_RULES, RuleError } from './types.ts';
 import { validateRules } from './validate.ts';
 import type { GameEvent, GameState, Move, Result, Rules, TokenRef } from './types.ts';
@@ -48,9 +48,11 @@ export function createGame(
     board,
     rules: allRules,
     players,
-    tokens: perColor((c) =>
-      players.includes(c) ? Array<number>(allRules.tokensToFinish).fill(YARD) : [],
-    ),
+    tokens: perColor((c) => {
+      if (!players.includes(c)) return [];
+      const out = allRules.headStart ? allRules.tokensToFinish / 2 : 0;
+      return Array.from({ length: allRules.tokensToFinish }, (_, i) => (i < out ? 0 : YARD));
+    }),
     current: options.start ?? players[0]!,
     phase: 'roll',
     die: null,
@@ -127,10 +129,16 @@ export function legalMoves(state: GameState): Move[] {
       if (square !== null) ownCounts.set(square, (ownCounts.get(square) ?? 0) + 1);
     }
   }
+  const goesHome = canGoHome(state, color);
   const pairAt = (progress: number) => {
-    const square = ringIndex(board, color, progress);
+    // Past the turn to a home column that is still shut, the ring goes on.
+    const square =
+      goesHome || progress <= board.lastRing
+        ? ringIndex(board, color, progress)
+        : (board.start[color]! + progress) % board.ringSize;
     return square !== null && pairSquares.has(square);
   };
+  /** `to` counts on past the end of the ring for a token that goes round again. */
   const isBlocked = (from: number, to: number) => {
     if (!blocks) return pairAt(to);
     for (let p = from + 1; p < to; p++) if (pairAt(p)) return true;
@@ -154,17 +162,22 @@ export function legalMoves(state: GameState): Move[] {
       }
     }
     if (pairedWith !== null && die % 2 !== 0) continue;
-    const to = from === YARD ? 0 : from + (pairedWith === null ? die : die / 2);
-    if (to > board.home) continue;
-    if (isBlocked(from, to)) continue;
+    const reach = from === YARD ? 0 : from + (pairedWith === null ? die : die / 2);
+    if (reach > board.home) continue;
+    if (isBlocked(from, reach)) continue;
+    const to = goesHome || reach <= board.lastRing ? reach : reach - board.ringSize;
+    // No token ever stands on the square before its own start, so that roll cannot be played.
+    if (reach > 0 && to < 0) continue;
 
     const square = ringIndex(board, color, to);
     const there = square === null || board.safe.has(square) ? [] : (opponents.get(square) ?? []);
-    // Only a pair captures a pair. With three or more opponents on the square the
-    // same rule decides it: a pair landing there captures every one of them,
-    // while a lone token captures none and is held on the square (see isBlocked).
+    // Only a pair captures a pair: one that lands together, or one this token completes by
+    // joining another of its side. With three or more opponents on the square the same rule
+    // decides it: a pair captures every one of them, while a lone token captures none and is
+    // held on the square (see isBlocked).
+    const makesPair = pairedWith !== null || (square !== null && ownCounts.has(square));
     const captures =
-      pairedWith !== null
+      makesPair
         ? [...there]
         : there.filter(
             (t) => there.filter((o) => sameSide(o.color, t.color)).length < 2,
@@ -202,7 +215,7 @@ function finalRanking({ rules, players, ranking }: GameState, color: Color): Col
     const order = [...ranking, ...remaining];
     return [...order.filter((c) => winners.includes(c)), ...order.filter((c) => !winners.includes(c))];
   }
-  if (!rules.playForPlaces) return [...ranking];
+  if (!rules.playForPlaces || rules.oneHomeWins) return [...ranking];
   return remaining.length > 1 ? null : [...ranking, ...remaining];
 }
 
@@ -302,6 +315,12 @@ export function applyKnownMove(state: GameState, move: Move): Result {
     }
     // In a team game the turn goes on as usual, now with the partner's tokens.
     if (!rules.teams) return after(events, passTurn(moved));
+    // Any others are out of the game. Left standing, nobody could move them, and a pair of them
+    // would block the ring for good.
+    if (rules.oneHomeWins) {
+      const cleared = moved.tokens[color].map((p) => (p === home ? home : YARD));
+      moved = { ...moved, tokens: { ...moved.tokens, [color]: cleared } };
+    }
   }
 
   const bonus =

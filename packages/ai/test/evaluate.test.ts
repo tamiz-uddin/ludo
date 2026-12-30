@@ -1,4 +1,4 @@
-import { createGame } from '@ludo/engine';
+import { MODES, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
 import { captureRisk } from '../src/evaluate.ts';
@@ -21,12 +21,28 @@ describe('capture risk', () => {
     expect(risk(position({ red: [8, -1, -1, -1], yellow: [27, -1, -1, -1] }), 8)).toBe(0);
   });
 
+  it('sees attackers coming round again while their home column is shut', () => {
+    // Yellow 48 is ring 22. Ring 28, six ahead, is past yellow's own start on ring 26.
+    const tokens = { red: [28, -1, -1, -1], yellow: [48, 56, 56, 56] };
+    const master = position(tokens, MODES.master);
+    expect(risk(position(tokens), 28)).toBe(0);
+    expect(risk(master, 28)).toBeGreaterThan(0);
+    const opened = { ...master, captures: { ...master.captures, yellow: 1 } };
+    expect(risk(opened, 28)).toBe(0);
+  });
+
   it('makes a pair safer than a lone token against a lone attacker', () => {
     const lone = risk(position({ red: [3, -1, -1, -1], yellow: [27, -1, -1, -1] }));
     const pair = risk(position({ red: [3, 3, -1, -1], yellow: [27, -1, -1, -1] }));
     expect(lone).toBeGreaterThan(0);
     expect(pair).toBe(0);
     expect(pair).toBeLessThan(lone);
+  });
+
+  it('sees that a lone attacker can take a pair where another of theirs waits', () => {
+    // Yellow 29 waits on ring 3, and yellow 27 is two behind.
+    const pair = risk(position({ red: [3, 3, -1, -1], yellow: [29, 27, 56, 56] }));
+    expect(pair).toBeGreaterThan(0);
   });
 
   it('does not call a pair safe against an opposing pair', () => {

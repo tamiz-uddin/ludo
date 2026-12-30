@@ -28,7 +28,9 @@ export function LengthField({
         onChange={(value) => onChange({ ...rules, tokensToFinish: value === 'long' ? 4 : 2 })}
       />
       <p className="mt-1.5 text-sm text-muted">
-        {long
+        {rules.oneHomeWins
+          ? `Everyone has ${long ? 'four' : 'two'} tokens, and the first to bring one home wins.`
+          : long
           ? 'Everyone has four tokens, and the first to bring them all home wins. This takes about two hours.'
           : 'Everyone has two tokens, and the first to bring both home wins. This takes about 20 minutes.'}
       </p>

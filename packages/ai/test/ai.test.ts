@@ -1,4 +1,4 @@
-import { BOARDS, SIX_PLAYER_RULES, applyRoll, createGame } from '@ludo/engine';
+import { BOARDS, MODES, SIX_PLAYER_RULES, applyRoll, createGame } from '@ludo/engine';
 import type { Color, GameState, Rules } from '@ludo/engine';
 import { describe, expect, it } from 'vitest';
 import { LEVELS, chooseMove, winChances } from '../src/index.ts';
@@ -96,6 +96,25 @@ describe('chances of winning', () => {
     expect(chances.red).toBe(chances.yellow);
     expect(chances.red! + chances.green!).toBeCloseTo(1);
   });
+});
+
+describe.each(['medium', 'hard', 'expert'] as const)('%s bot in a quick game', (level) => {
+  const choose = bot(level);
+  const quick = (tokens: Partial<Record<Color, number[]>>, die: number) => {
+    const game = createGame(['red', 'yellow'], MODES.quick);
+    const captures = { ...game.captures, red: 1 };
+    return applyRoll({ ...game, captures, tokens: { ...game.tokens, ...tokens } }, die).state;
+  };
+
+  it('wins with one token rather than capturing with another', () => {
+    // Yellow 29 is ring 3, two ahead of red's second token.
+    expect(choose(quick({ red: [54, 1, -1, -1], yellow: [29, 0, -1, -1] }, 2))).toBe(0);
+  });
+});
+
+it('gives chances in a master game, but not in a quick one, which no expert has learned', () => {
+  expect(winChances(createGame(['red', 'yellow'], MODES.master))).not.toBeNull();
+  expect(winChances(createGame(['red', 'yellow'], MODES.quick))).toBeNull();
 });
 
 describe('medium bot tactics', () => {

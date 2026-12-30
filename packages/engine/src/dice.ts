@@ -1,7 +1,7 @@
 import { YARD, boardOf } from './board.ts';
 import type { Color } from './board.ts';
 import { legalMoves } from './game.ts';
-import { moverOf, sideOf } from './teams.ts';
+import { hasFinished, moverOf, sideOf } from './teams.ts';
 import type { GameState } from './types.ts';
 
 const EVEN = [1, 1, 1, 1, 1, 1].map((w) => w / 6);
@@ -73,7 +73,13 @@ function perPlayer(state: GameState, color: Color, value: (color: Color) => numb
 
 /** How far this colour's side has come, per player. */
 function distance(state: GameState, color: Color): number {
-  return perPlayer(state, color, (c) => state.tokens[c].reduce((sum, p) => sum + Math.max(p, 0), 0));
+  const { home } = boardOf(state);
+  // Whoever has finished has come all the way, even if one token was enough.
+  return perPlayer(state, color, (c) =>
+    hasFinished(state, c)
+      ? state.tokens[c].length * home
+      : state.tokens[c].reduce((sum, p) => sum + Math.max(p, 0), 0),
+  );
 }
 
 /** The weight to add for a six, if it can be played. */

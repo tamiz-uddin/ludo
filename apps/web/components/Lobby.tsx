@@ -17,7 +17,7 @@ export function Lobby() {
   const connected = useOnline((s) => s.connected);
   const notice = useOnline((s) => s.notice);
   const { setBot, setListed, start, takeSeat, leave } = useOnline.getState();
-  const { teams, tokensToFinish } = room.rules;
+  const { teams, tokensToFinish, oneHomeWins } = room.rules;
   const isHost = room.host === me;
   const seatOf = (color: Color) => room.seats.find((s) => s.color === color);
   const host = seatOf(room.host);
@@ -57,7 +57,7 @@ export function Lobby() {
         <p className="mt-4 text-sm text-muted split:mt-3 seated:mt-5">
           {teams
             ? 'Change seats to choose your partner. Bots take any seats left empty.'
-            : `Two to six can play. Everyone has ${tokensToFinish === 4 ? 'four' : 'two'} tokens, and the first to bring them all home wins.`}
+            : `Two to six can play. Everyone has ${tokensToFinish === 4 ? 'four' : 'two'} tokens, and the first to bring ${oneHomeWins ? 'one' : 'them all'} home wins.`}
         </p>
       )}
     </>

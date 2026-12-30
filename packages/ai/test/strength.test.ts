@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MODES } from '@ludo/engine';
 import { winRate } from '../scripts/play.ts';
 import { bot } from './bots.ts';
 
@@ -19,6 +20,12 @@ describe('strength', () => {
   // Hard wins about 59% here, so this needs hundreds of games to tell from luck.
   it('hard beats medium', { timeout: 270_000 }, () => {
     expect(winRate(bot('hard'), bot('medium'), { from: 1, count: 400 })).toBeGreaterThan(0.53);
+  });
+
+  // Without counting mostly the token in front, hard is no better than medium here.
+  it('hard beats medium in quick games', { timeout: 120_000 }, () => {
+    const seeds = { from: 1, count: 300 };
+    expect(winRate(bot('hard'), bot('medium'), seeds, 2, MODES.quick)).toBeGreaterThan(0.53);
   });
 
   it('hard beats easy with blocks on', { timeout: 120_000 }, () => {

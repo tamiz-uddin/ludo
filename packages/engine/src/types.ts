@@ -4,14 +4,18 @@ import type { BoardSize, Color } from './board.ts';
 export const FINISHES = [2, 4] as const;
 
 export interface Rules {
-  /** How many tokens each player has, all of which have to get home. Two makes a shorter game. */
+  /**
+   * How many tokens each player has. All of them have to get home, unless oneHomeWins is on. Two
+   * makes a shorter game.
+   */
   tokensToFinish: (typeof FINISHES)[number];
   /** Partners sit opposite each other and win together. Needs the board for four, with all its colours. */
   teams: boolean;
   /**
    * A pair on an unsafe square is locked. Its two tokens move together, by half of an even roll, until
-   * they reach a safe square. Opponents cannot pass it, and only another pair can capture it. A lone
-   * token can land on it, but nothing happens, and it waits there until the pair has gone.
+   * they reach a safe square. Opponents cannot pass it, and only another pair can capture it: one that
+   * lands there together, or one completed there. A lone token can land on it, but nothing happens,
+   * and it waits until the pair has gone or a second token of its side joins it and captures the pair.
    * Without this rule, tokens always move alone and nobody can land on a pair, but anyone can pass.
    */
   blocks: boolean;
@@ -19,10 +23,37 @@ export interface Rules {
   threeSixesForfeit: boolean;
   bonusOnCapture: boolean;
   bonusOnHome: boolean;
-  /** Keep playing for 2nd and 3rd place after someone wins. Team games ignore this. */
+  /** Keep playing for 2nd and 3rd place after someone wins. Team games and oneHomeWins ignore this. */
   playForPlaces: boolean;
   /** Sixes and captures come up more often, depending on the game. Otherwise the dice are even. */
   livelyDice: boolean;
+  /**
+   * A player's home column stays shut until they capture something. Until then a token that reaches
+   * it goes round the ring again. Waiting there instead could leave everyone stuck for good. In a
+   * team game a capture by either partner opens both columns.
+   */
+  captureToGoHome: boolean;
+  /** Half of everyone's tokens begin on their start square instead of in the yard. */
+  headStart: boolean;
+  /**
+   * One token home is enough to finish, and the first player to do it ends the game. In a team game
+   * both partners need one.
+   */
+  oneHomeWins: boolean;
+}
+
+/** The ready-made games people know from other Ludo apps. Each is a few rules set together. */
+export const MODES = {
+  classic: { captureToGoHome: false, headStart: false, oneHomeWins: false },
+  master: { captureToGoHome: true, headStart: false, oneHomeWins: false },
+  quick: { captureToGoHome: true, headStart: true, oneHomeWins: true },
+} as const satisfies Record<string, Partial<Rules>>;
+export type Mode = keyof typeof MODES;
+
+/** The mode a set of rules is closest to. */
+export function modeOf(rules: Pick<Rules, 'captureToGoHome' | 'oneHomeWins'>): Mode {
+  if (rules.oneHomeWins) return 'quick';
+  return rules.captureToGoHome ? 'master' : 'classic';
 }
 
 export const DEFAULT_RULES: Readonly<Rules> = {
@@ -34,6 +65,7 @@ export const DEFAULT_RULES: Readonly<Rules> = {
   bonusOnHome: true,
   playForPlaces: true,
   livelyDice: true,
+  ...MODES.classic,
 };
 
 /**
@@ -87,6 +119,7 @@ export interface TokenRef {
 
 export interface Move extends TokenRef {
   readonly from: number;
+  /** Less than `from` when the token passes its own start and goes round again. */
   readonly to: number;
   /** The other token of a locked pair, which makes the same move. Otherwise null. */
   readonly pairedWith: number | null;

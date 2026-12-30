@@ -18,6 +18,7 @@ export const HARD_WEIGHTS: Readonly<Weights> = {
   column: 0,
   home: 4,
   tempo: 6,
+  spare: 0.2,
 };
 
 /** For the bots that look ahead. */
@@ -28,6 +29,11 @@ const experts: Partial<Record<Expertise, Network>> = {};
 /** The expert for this kind of game, or null if none has learned it. */
 function expertFor({ board, rules }: GameState): Network | null {
   if (board === 4 && rules.tokensToFinish !== 4) return null;
+  // They learned that every token has to get home, so they lose nine games in ten to the formula
+  // when one is enough. Hard and expert both use the formula there and are about as strong, until
+  // an expert is trained for it. Needing a capture first changes little: with every token to bring
+  // home the experts still win three in four, though they do not know that their column is shut.
+  if (rules.oneHomeWins) return null;
   const kind = board === 6 ? 'six' : rules.teams ? 'team' : 'solo';
   return (experts[kind] ??= new Network(unpackWeights(kind), EXPERTS[kind].board));
 }

@@ -1,5 +1,5 @@
 import type { Color } from '@ludo/engine';
-import { applyMove, applyRoll, createGame, dieChances, perColor } from '@ludo/engine';
+import { MODES, applyMove, applyRoll, createGame, dieChances, perColor } from '@ludo/engine';
 import type { Action, GameUpdate } from '@ludo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rollDie } from '../lib/dice.ts';
@@ -9,6 +9,7 @@ import {
   selectLayout,
   selectOnlyMove,
   useGame,
+  describe as describeEvents,
 } from '../lib/store.ts';
 
 const names = { ...perColor(() => ''), red: 'Ann', green: 'Bob', yellow: 'Cat', blue: 'Dan' };
@@ -322,6 +323,18 @@ describe('online play', () => {
     expect(store().pending).not.toBeNull();
     join('red', { seq: 3, game: move!.game });
     expect(store()).toMatchObject({ pending: null, game: move!.game });
+  });
+});
+
+describe('what just happened', () => {
+  it('says why a token goes round again', () => {
+    const start = createGame(['red', 'yellow'], MODES.master);
+    const game = { ...start, tokens: { ...start.tokens, red: [48, -1, -1, -1] } };
+    const names = perColor((c) => c);
+    const say = (from: typeof game) =>
+      describeEvents(applyMove(applyRoll(from, 5).state, 0).events, names, from);
+    expect(say(game)).toMatch(/needs a capture/);
+    expect(say({ ...game, captures: { ...game.captures, red: 1 } })).not.toMatch(/needs a capture/);
   });
 });
 

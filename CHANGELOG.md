@@ -6,8 +6,23 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Master mode: the home column stays shut until you capture a token, and until
+  then your tokens go round again.
+- Quick mode: as master, but half of your tokens start out and the first token
+  home wins. Both modes are for games on one device and for rooms.
+
+### Changed
+
+- Making a pair on an opponent's pair now captures it. Before, only a pair that
+  landed there together did.
+
 ### Fixed
 
+- The rules text said another pair could pass a pair. It can only capture it.
+- "How to play" now covers the exact roll home, three sixes, safe start squares
+  and tokens stuck on a pair, and says how much lively dice change the odds.
 - The board stays turned the way the player leaves it, instead of turning back
   after three seconds.
 

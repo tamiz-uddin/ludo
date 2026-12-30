@@ -71,6 +71,11 @@ export function boardOf({ board }: { readonly board: BoardSize }): Board {
   return BOARDS[board];
 }
 
+/** How many squares a move covers, also when the token passes its own start and goes round again. */
+export function stepsOf(board: Board, { from, to }: { readonly from: number; readonly to: number }): number {
+  return to > from ? to - from : to - from + board.ringSize;
+}
+
 /** Shared ring index for a token, or null when it is not on the ring. */
 export function ringIndex(board: Board, color: Color, progress: number): number | null {
   if (progress < 0 || progress > board.lastRing) return null;

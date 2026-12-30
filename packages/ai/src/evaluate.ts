@@ -1,4 +1,13 @@
-import { MAX_DIE_PROBABILITY, YARD, boardOf, partnerOf, ringIndex, sideOf } from '@ludo/engine';
+import {
+  MAX_DIE_PROBABILITY,
+  YARD,
+  boardOf,
+  canGoHome,
+  hasFinished,
+  partnerOf,
+  ringIndex,
+  sideOf,
+} from '@ludo/engine';
 import type { Color, GameState } from '@ludo/engine';
 
 /** Everything is measured in steps along the path. */
@@ -15,6 +24,8 @@ export interface Weights {
   home: number;
   /** Value of being the next to roll. */
   tempo: number;
+  /** With oneHomeWins: the share every token but the best one is worth. */
+  spare: number;
 }
 
 /** Score for each colour, in the order of the board's colours. Higher is better for that colour. */
@@ -51,7 +62,8 @@ function distanceOf(state: GameState, context: RiskContext, color: Color): numbe
   const side = sideOf(state, color);
   let total = 0;
   for (const member of side) {
-    for (const progress of state.tokens[member]) total += Math.max(progress, 0);
+    if (hasFinished(state, member)) total += state.tokens[member].length * boardOf(state).home;
+    else for (const progress of state.tokens[member]) total += Math.max(progress, 0);
   }
   const distance = total / side.length;
   context.distances.set(color, distance);
@@ -130,7 +142,8 @@ function attackerChances(
  *
  * Pairs are counted as they move: a locked pair needs an even roll and goes
  * half as far, a third token on its square is free and moves alone, and a pair
- * of your own is not safe, because an opposing pair can capture it (a lone
+ * of your own is not safe, because an opposing pair can capture it, landing
+ * together or completed by a token joining one that waits there (any other lone
  * token cannot). A token in the yard can only join in by rolling a six to its
  * start square and then the exact bonus roll, once per colour however many
  * tokens are waiting. Faces past 6 need a bonus chain (a six first), which is
@@ -199,6 +212,13 @@ function captureRiskUncached(
       }
     }
 
+    const goesHome = canGoHome(state, mover);
+    // A token of theirs waiting on the square makes a pair with the next to land there.
+    const canTake =
+      !ownPair ||
+      sideOf(state, mover).some((c) =>
+        state.tokens[c].some((p) => ringIndex(board, c, p) === square),
+      );
     let faces = 0;
     let bonusFaces = 0;
     for (let g = 0; g < squares.length; g++) {
@@ -208,13 +228,16 @@ function captureRiskUncached(
       const distance = (square - at + board.ringSize) % board.ringSize;
       // Past the end of its path the token turns into its home column, so a
       // square just past its own start is out of reach however close it looks.
-      if (distance === 0 || progress + distance > board.lastRing) continue;
+      // While its home column is shut it goes round again, and only that square is.
+      if (distance === 0) continue;
+      const reach = progress + distance;
+      if (goesHome ? reach > board.lastRing : reach === board.ringSize - 1) continue;
       // A pair on a safe square is not locked: its tokens move alone.
       const locked = blocks && !board.safe.has(at);
       const pairs = locked ? Math.floor(count / 2) : 0;
       const lone = locked ? count % 2 : count;
       // A lone token captures a lone token; only a pair captures a pair.
-      if (!ownPair && lone > 0) {
+      if (canTake && lone > 0) {
         if (distance <= 6) faces |= 1 << (distance - 1);
         else if (distance <= 12) bonusFaces |= 1 << (distance - 7);
       }
@@ -233,7 +256,7 @@ function captureRiskUncached(
     }
     // Out of the yard: a six to the start square, then the bonus roll. The
     // start square itself is safe, so distance 0 never reaches here.
-    if (inYard && !ownPair) {
+    if (inYard && canTake) {
       const start = board.start[mover]!;
       const distance = (square - start + board.ringSize) % board.ringSize;
       if (distance >= 1 && distance <= 6) risk += chances[5]! * chances[distance - 1]!;
@@ -253,7 +276,12 @@ function strength(state: GameState, color: Color, w: Weights): number {
     if (board.safe.has(square)) return progress + w.safe;
     return progress - w.danger * captureRisk(state, color, square) * (progress + w.yard);
   };
-  for (const progress of state.tokens[color]) total += worth(progress);
+  if (state.rules.oneHomeWins) {
+    // Only one token has to arrive. The others can still capture, and take over if it is lost.
+    const worths = state.tokens[color].map(worth);
+    const best = Math.max(...worths);
+    total += best + w.spare * (worths.reduce((a, b) => a + b, 0) - best);
+  } else for (const progress of state.tokens[color]) total += worth(progress);
   const place = state.ranking.indexOf(color);
   if (state.rules.teams) {
     // Only the pair's win counts, not who finishes first.

@@ -1,4 +1,4 @@
-import { ALL_COLORS, FINISHES } from '@ludo/engine';
+import { ALL_COLORS, BOARDS, FINISHES, stepsOf } from '@ludo/engine';
 import type { BoardSize, Color, GameEvent, GameState, Rules } from '@ludo/engine';
 import { z } from 'zod';
 
@@ -42,12 +42,12 @@ export const CODE_LENGTH = 5;
  */
 export const ANIMATION_MS = { roll: 900, hold: 1100, hop: 190 } as const;
 
-export function animationMs(events: readonly GameEvent[]): number {
+export function animationMs(events: readonly GameEvent[], size: BoardSize): number {
   let total = 0;
   for (const event of events) {
     if (event.type === 'rolled') total += ANIMATION_MS.roll;
     if (event.type === 'noMove' || event.type === 'forfeited') total += ANIMATION_MS.hold;
-    if (event.type === 'moved') total += (event.move.to - event.move.from) * ANIMATION_MS.hop;
+    if (event.type === 'moved') total += stepsOf(BOARDS[size], event.move) * ANIMATION_MS.hop;
   }
   return total;
 }
@@ -105,6 +105,10 @@ const rules = z.strictObject({
   bonusOnHome: z.boolean(),
   playForPlaces: z.boolean(),
   livelyDice: z.boolean(),
+  // Nor these, from before there were modes.
+  captureToGoHome: z.boolean().default(false),
+  headStart: z.boolean().default(false),
+  oneHomeWins: z.boolean().default(false),
 }) satisfies z.ZodType<Rules>;
 
 const photos = z.enum(PHOTO_PREFERENCES).optional();

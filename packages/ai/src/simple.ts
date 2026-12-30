@@ -33,6 +33,8 @@ export function medium(state: GameState, moves: readonly Move[]): number {
     const fromSquare = ringIndex(board, color, from);
     const toSquare = ringIndex(board, color, to);
     let score = to / 10;
+    // Only the token in front has to arrive.
+    if (state.rules.oneHomeWins) score += to === board.home ? 1000 : to / 5;
     if (from === YARD) score += 12;
     if (to === board.home) score += 15;
     for (const hit of captures) score += 10 + state.tokens[hit.color][hit.token]! / 2;

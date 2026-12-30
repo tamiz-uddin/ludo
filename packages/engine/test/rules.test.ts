@@ -2,21 +2,25 @@ import { describe, expect, it } from 'vitest';
 import {
   BOARDS,
   COLORS,
+  MODES,
   RuleError,
   SIX_PLAYER_RULES,
   applyKnownMove,
   applyMove,
   applyRoll,
   assertValidGameState,
+  canGoHome,
   createGame,
   hasFinished,
   legalMoves,
+  modeOf,
   moverOf,
   dieChances,
   dieChancesFor,
   partnerOf,
   ringIndex,
   rollOutcome,
+  stepsOf,
   validateGameState,
 } from '../src/index.ts';
 import type { GameState, RuleErrorCode } from '../src/index.ts';
@@ -223,6 +227,29 @@ describe('blocks', () => {
     expect(single.tokens.yellow).toEqual([-1, -1, -1, -1]);
   });
 
+  it('let a second token capture a pair by joining one that waits there', () => {
+    // Red waits on yellow's pair on ring 3, and another red token is two behind.
+    const waiting = setup({ red: [3, 1, -1, -1], yellow: [29, 29, -1, -1] });
+    const result = applyMove(roll(waiting, 2), 1);
+    expect(result.state.tokens).toMatchObject({ red: [3, 3, -1, -1], yellow: [-1, -1, -1, -1] });
+    expect(result.state).toMatchObject({ current: 'red', captures: { red: 1 }, lost: { yellow: 2 } });
+  });
+
+  it('are not captured by joining on a safe square', () => {
+    // Yellow 34 is ring 8, a star.
+    const state = play(setup({ red: [8, 6, -1, -1], yellow: [34, 34, -1, -1] }), 2, 1);
+    expect(state.tokens).toMatchObject({ red: [8, 8, -1, -1], yellow: [34, 34, -1, -1] });
+  });
+
+  it('let partners capture a pair by making one together', () => {
+    // Red waits on green's pair: green 42 is ring 3. Yellow 27 is ring 1.
+    const all = { players: [...COLORS], rules: { teams: true }, current: 'yellow' as const };
+    const start = setup({ red: [3, -1, -1, -1], green: [42, 42, -1, -1], yellow: [27, -1, -1, -1] }, all);
+    const state = play(start, 2, 0);
+    expect(state.tokens).toMatchObject({ red: [3, -1, -1, -1], green: [-1, -1, -1, -1], yellow: [29, -1, -1, -1] });
+    expect(state.current).toBe('yellow');
+  });
+
   it('stop a pair passing a pair', () => {
     const state = setup({ red: [1, 1, -1, -1], yellow: [28, 28, -1, -1] }); // On ring 2.
     expect(movable(state, 2)).toEqual([0, 1]);
@@ -412,6 +439,114 @@ describe('team games', () => {
     state = play(state, 6, 2);
     expect(state.tokens.blue).toEqual([-1, -1, 0, -1]);
     expect(state.current).toBe('green');
+  });
+});
+
+describe('needing a capture to go home', () => {
+  const rules = MODES.master;
+  const captured = (state: GameState, color: 'red' | 'yellow'): GameState => ({
+    ...state,
+    captures: { ...state.captures, [color]: 1 },
+  });
+
+  it('sends a token round again until its player has captured', () => {
+    const state = setup({ red: [48, -1, -1, -1] }, { rules });
+    expect(canGoHome(state, 'red')).toBe(false);
+    // Four on is ring 52, which is red's own start.
+    expect(play(state, 4, 0).tokens.red).toEqual([0, -1, -1, -1]);
+    expect(play(state, 5, 0).tokens.red).toEqual([1, -1, -1, -1]);
+    expect(play(captured(state, 'red'), 4, 0).tokens.red).toEqual([52, -1, -1, -1]);
+    // Someone else's capture does not help.
+    expect(play(captured(state, 'yellow'), 4, 0).tokens.red).toEqual([0, -1, -1, -1]);
+  });
+
+  it('never leaves a token on the square before its own start', () => {
+    const state = setup({ red: [48, -1, -1, -1] }, { rules });
+    expect(movable(state, 3)).toEqual([]);
+    expect(movable(state, 2)).toEqual([0]);
+  });
+
+  it('opens the column with the very first capture', () => {
+    // Yellow 29 is ring 3.
+    const state = play(setup({ red: [1, 48, -1, -1], yellow: [29, -1, -1, -1] }, { rules }), 2, 0);
+    expect(canGoHome(state, 'red')).toBe(true);
+    expect(play(state, 4, 1).tokens.red).toEqual([3, 52, -1, -1]);
+  });
+
+  it('captures on the way round, and moves pairs round together', () => {
+    // Yellow 28 is ring 2.
+    const hit = play(setup({ red: [49, -1, -1, -1], yellow: [28, -1, -1, -1] }, { rules }), 5, 0);
+    expect(hit.tokens).toMatchObject({ red: [2, -1, -1, -1], yellow: [-1, -1, -1, -1] });
+    expect(play(setup({ red: [50, 50, -1, -1] }, { rules }), 4, 0).tokens.red).toEqual([0, 0, -1, -1]);
+    expect(movable(setup({ red: [50, 50, -1, -1] }, { rules }), 2)).toEqual([]);
+  });
+
+  it('lets a pair block the way round, also on the square before the start', () => {
+    // Yellow 25 is ring 51, between red's last square and its start.
+    const state = setup({ red: [49, -1, -1, -1], yellow: [25, 25, -1, -1] }, { rules });
+    expect(movable(state, 1)).toEqual([0]);
+    expect(movable(state, 4)).toEqual([]);
+    // With the column open red turns off before the pair.
+    expect(movable(captured(state, 'red'), 4)).toEqual([0]);
+  });
+
+  it('works on the board for six', () => {
+    const state = setup({ red: [75, -1] }, { rules: { ...SIX_PLAYER_RULES, ...rules }, board: 6, players: ['red', 'blue'] });
+    expect(play(state, 5, 0).tokens.red).toEqual([2, -1]);
+    expect(movable(state, 2)).toEqual([]);
+  });
+
+  it('is shared by partners', () => {
+    const all = { players: [...COLORS], rules: { ...rules, teams: true } };
+    const state = captured(setup({ red: [48, -1, -1, -1] }, all), 'yellow');
+    expect(canGoHome(state, 'red')).toBe(true);
+    expect(canGoHome(state, 'green')).toBe(false);
+  });
+
+  it('counts the squares of a move that goes round', () => {
+    expect(stepsOf(BOARDS[4], { from: 48, to: 1 })).toBe(5);
+    expect(stepsOf(BOARDS[4], { from: 3, to: 7 })).toBe(4);
+    expect(stepsOf(BOARDS[4], { from: -1, to: 0 })).toBe(1);
+  });
+});
+
+describe('quick games', () => {
+  const rules = MODES.quick;
+
+  it('start with half the tokens out, where they are free to go alone', () => {
+    const game = createGame(['red', 'yellow'], rules);
+    expect(game.tokens).toMatchObject({ red: [0, 0, -1, -1], yellow: [0, 0, -1, -1], green: [] });
+    expect(movable(game, 3)).toEqual([0, 1]);
+    expect(createGame(['red', 'blue'], { ...SIX_PLAYER_RULES, ...rules }, 6).tokens.red).toEqual([0, -1]);
+  });
+
+  it('end with the first token home, without playing for places', () => {
+    const start = setup({ red: [53, 4, -1, -1] }, { players: ['red', 'green', 'yellow'], rules });
+    const end = play({ ...start, captures: { ...start.captures, red: 1 } }, 3, 0);
+    expect(end).toMatchObject({ phase: 'over', ranking: ['red'], tokens: { red: [56, 4, -1, -1] } });
+    expect(validateGameState(end)).toEqual([]);
+  });
+
+  it('need one home from each partner, and clear the rest of the first to finish', () => {
+    const all = { players: [...COLORS], rules: { ...rules, teams: true } };
+    const start = setup({ red: [53, 4, 4, -1], yellow: [53, 0, -1, -1] }, all);
+    let state = play({ ...start, captures: { ...start.captures, red: 1 } }, 3, 0);
+    expect(state).toMatchObject({ phase: 'roll', current: 'red', ranking: ['red'] });
+    expect(state.tokens.red).toEqual([56, -1, -1, -1]);
+    expect(validateGameState(state)).toEqual([]);
+    expect(moverOf(state)).toBe('yellow');
+    state = play(state, 3, 0);
+    expect(state).toMatchObject({ phase: 'over', ranking: ['red', 'yellow', 'green', 'blue'] });
+    expect(validateGameState(state)).toEqual([]);
+  });
+});
+
+describe('modes', () => {
+  it('are recognised from their rules', () => {
+    for (const mode of ['classic', 'master', 'quick'] as const) {
+      expect(modeOf(createGame(['red', 'yellow'], MODES[mode]).rules)).toBe(mode);
+    }
+    expect(modeOf(SIX_PLAYER_RULES)).toBe('classic');
   });
 });
 

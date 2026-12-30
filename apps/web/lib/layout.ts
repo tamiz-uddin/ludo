@@ -1,4 +1,4 @@
-import { BOARDS, SQUARES_PER_COLOR, YARD, perColor, ringIndex } from '@ludo/engine';
+import { BOARDS, SQUARES_PER_COLOR, YARD, perColor, ringIndex, stepsOf } from '@ludo/engine';
 import type { Board, BoardSize, Color, GameState } from '@ludo/engine';
 
 /**
@@ -76,7 +76,12 @@ function createLayout({ yardSpot, homeSpot, homeScale, ...plan }: Plan): BoardLa
   }
 
   const route = (color: Color, token: number, from: number, to: number) =>
-    Array.from({ length: to - from }, (_, i) => spot(color, token, from + i + 1));
+    Array.from({ length: stepsOf(board, { from, to }) }, (_, i) => {
+      const progress = from + i + 1;
+      if (to > from || progress <= board.lastRing) return spot(color, token, progress);
+      // Going round again, past the home column and over the square before its own start.
+      return ring[(board.start[color]! + progress) % board.ringSize]!;
+    });
 
   function placements(state: GameState): Record<Color, Placement[]> {
     const result = perColor((): Placement[] => []);

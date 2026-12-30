@@ -1,5 +1,5 @@
 import type { Level } from '@ludo/ai';
-import { applyMove, applyRoll, boardOf, createGame, legalMoves, perColor } from '@ludo/engine';
+import { YARD, applyMove, applyRoll, boardOf, createGame, legalMoves, perColor } from '@ludo/engine';
 import type { Color, GameEvent, GameState, Move, Result, Rules } from '@ludo/engine';
 import type { GameUpdate } from '@ludo/protocol';
 import { create } from 'zustand';
@@ -116,11 +116,14 @@ export function describe(
     if (event.type === 'moved') {
       const hit = [...new Set(event.move.captures.map((c) => names[c.color]))];
       if (hit.length > 0) parts.push(`${names[event.move.color]} captured ${hit.join(' and ')}!`);
+      if (event.move.from !== YARD && event.move.to < event.move.from) {
+        parts.push(`${names[event.move.color]} needs a capture before going home, so the token goes round again.`);
+      }
       if (event.move.to === boardOf(game).home) parts.push(`${names[event.move.color]} brought a token home!`);
     }
     if (event.type === 'finished') {
       const name = names[event.color];
-      parts.push(game.rules.teams ? `${name} has every token home.` : `${name} finished in place ${event.place}.`);
+      parts.push(game.rules.teams ? `${name} has ${game.rules.oneHomeWins ? 'a' : 'every'} token home.` : `${name} finished in place ${event.place}.`);
     }
   }
   return parts.join(' ');
