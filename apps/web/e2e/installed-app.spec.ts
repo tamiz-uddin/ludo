@@ -23,11 +23,11 @@ test('a saved app plays against an expert bot without a connection', async ({ pa
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.text().includes('bot worker') && errors.push(m.text()));
 
-  // Shorten the pauses before bot turns.
+  // Shorten the pauses before bot turns. The bot still gets its full thinking time.
   await page.addInitScript(() => {
     const original = window.setTimeout;
     window.setTimeout = ((run: () => void, ms = 0) =>
-      original(run, ms / 20)) as typeof window.setTimeout;
+      original(run, ms < 2000 ? ms / 20 : ms)) as typeof window.setTimeout;
   });
   await page.goto('/?room=ABCDEF'); // Links with a code open the same app.
   await page.getByRole('button', { name: 'This device' }).click();

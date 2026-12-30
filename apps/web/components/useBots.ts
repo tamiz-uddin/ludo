@@ -1,6 +1,6 @@
 import { chooseQuickMove } from '@ludo/ai';
 import { useEffect } from 'react';
-import { think } from '../lib/bots.ts';
+import { prepare, think } from '../lib/bots.ts';
 import { botFor, useGame } from '../lib/store.ts';
 
 /** Shortest pause before a bot acts, so its turn can be followed. */
@@ -14,6 +14,13 @@ export function useBots() {
   const level = useGame((s) => s.game && botFor(s, s.game.current));
   const online = useGame((s) => s.remote !== null);
   const idle = useGame((s) => s.pending === null);
+  const expected = useGame(
+    (s) => s.game !== null && s.remote === null && s.game.players.some((c) => botFor(s, c) !== null),
+  );
+
+  useEffect(() => {
+    if (expected) prepare();
+  }, [expected]);
 
   useEffect(() => {
     if (online || !game || !idle || game.phase === 'over') return;

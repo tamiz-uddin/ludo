@@ -182,7 +182,7 @@ test('players chat and react without disturbing the game', async ({ browser }, t
   const code = await createRoom(host.page, 'Host');
   await joinByLink(guest.page, code, 'Guest');
   await host.page.getByRole('button', { name: 'Chat' }).click();
-  await host.page.getByLabel('Message').fill('Shuru kori?');
+  await host.page.getByRole('textbox', { name: 'Message' }).fill('Shuru kori?');
   await host.page.getByRole('button', { name: 'Send' }).click();
   await expect(guest.page.getByRole('button', { name: 'Chat 1 new' })).toBeVisible();
   await host.page.getByRole('button', { name: 'Close chat' }).click();
@@ -191,7 +191,7 @@ test('players chat and react without disturbing the game', async ({ browser }, t
 
   // It is the host's turn, and R would roll the dice anywhere else.
   await host.page.getByRole('button', { name: 'Chat' }).click();
-  await host.page.getByLabel('Message').pressSequentially('r1 Ready');
+  await host.page.getByRole('textbox', { name: 'Message' }).pressSequentially('r1 Ready');
   await host.page.keyboard.press('Enter');
   await expect(guest.page.locator('header')).toContainText('r1 Ready');
   await expect(host.page.getByRole('button', { name: 'Roll' })).toHaveAttribute('aria-disabled', 'false');
@@ -258,7 +258,7 @@ test('friends choose their partners, and bots fill a team game', async ({ browse
   const guest = await openPlayer(browser);
   await host.page.goto('/');
   await host.page.getByRole('button', { name: 'Online' }).click();
-  await host.page.getByText('2 vs 2').click();
+  await host.page.getByText('2 vs 2').filter({ visible: true }).click();
   await host.page.getByLabel('Your name').fill('Host');
   await host.page.getByRole('button', { name: 'Create a room' }).click();
   const code = (await host.page.locator('h1 + p').textContent())!;
@@ -294,7 +294,7 @@ test('a quick match puts two strangers in a game', async ({ browser }) => {
     await page.getByRole('button', { name: 'Quick match' }).click();
     await expect(page.getByRole('heading', { name: 'Quick match' })).toBeVisible();
   }
-  await expect(players[0]!.page.getByRole('status')).toContainText('Starting in');
+  await expect(players[0]!.page.getByRole('status')).toContainText('Starting soon');
   for (const { page, errors } of players) {
     await expect(page.locator('header')).toContainText('Player 1');
     await expect(page.locator('header')).toContainText('Player 2');
@@ -392,10 +392,10 @@ test('six people play on their own board, and only the host can pause', async ({
   const guest = await openPlayer(browser);
   await host.page.goto('/');
   // Playing on one device has no board for six.
-  await expect(host.page.getByText('6 players')).toHaveCount(0);
+  await expect(host.page.getByText('6 players').filter({ visible: true })).toHaveCount(0);
   await host.page.getByRole('button', { name: 'Online' }).click();
   await host.page.getByLabel('Your name').fill('Mohammad Tarique');
-  await host.page.getByText('6 players').click();
+  await host.page.getByText('6 players').filter({ visible: true }).click();
   await host.page.getByRole('button', { name: 'Create a room' }).click();
   const code = (await host.page.locator('h1 + p').textContent())!;
   await expect(host.page.locator('select')).toHaveCount(5);

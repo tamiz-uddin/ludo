@@ -17,6 +17,11 @@ export interface BotReply {
   error?: string;
 }
 
+/** Sent once, when the scripts have loaded and questions can be answered. */
+export interface BotReady {
+  ready: true;
+}
+
 self.onmessage = ({ data: { id, state, level } }: MessageEvent<BotRequest>) => {
   try {
     const reply: BotReply = level
@@ -29,3 +34,6 @@ self.onmessage = ({ data: { id, state, level } }: MessageEvent<BotRequest>) => {
     self.postMessage(reply);
   }
 };
+
+const ready: BotReady = { ready: true };
+self.postMessage(ready);

@@ -2,13 +2,18 @@ import { chooseQuickMove } from '@ludo/ai';
 import type { Chances, Level } from '@ludo/ai';
 import { legalMoves } from '@ludo/engine';
 import type { GameState } from '@ludo/engine';
-import type { BotReply, BotRequest } from './bot.worker.ts';
+import type { BotReady, BotReply, BotRequest } from './bot.worker.ts';
 
 /** A bot move is never worth freezing a turn for longer than this. */
 const THINK_TIMEOUT_MS = 2000;
 const ESTIMATE_TIMEOUT_MS = 10_000;
+/** The scripts can take far longer than a move on a slow connection. Past this, they never will. */
+const LOAD_TIMEOUT_MS = 30_000;
 
 let worker: Worker | null = null;
+/** Whether the worker has loaded. Until then jobs wait here, and settle for the fallback in time. */
+let ready = false;
+let loadTimer: ReturnType<typeof setTimeout> | undefined;
 let broken = false;
 /** One retry after a worker failure; a second failure means the fallback plays for good. */
 let failures = 0;
@@ -44,6 +49,19 @@ function settle(job: Job, reply: BotReply | null) {
   dispatch();
 }
 
+/** Stop the worker for good. Ones stopped while loading still report an error, which means nothing. */
+function stopWorker() {
+  clearTimeout(loadTimer);
+  if (worker) {
+    worker.onmessage = null;
+    worker.onmessageerror = null;
+    worker.onerror = null;
+    worker.terminate();
+  }
+  worker = null;
+  ready = false;
+}
+
 function failWorker(reason: string) {
   failures++;
   if (failures > 1) broken = true;
@@ -53,8 +71,7 @@ function failWorker(reason: string) {
       : 'The bot worker failed; it will be retried once.',
     reason,
   );
-  worker?.terminate();
-  worker = null;
+  stopWorker();
   const stranded = [...(active ? [active] : []), ...queue];
   active = null;
   queue.length = 0;
@@ -72,8 +89,13 @@ function getWorker(): Worker | null {
     failWorker(error instanceof Error ? error.message : String(error));
     return null;
   }
-  worker.onmessage = ({ data }: MessageEvent<BotReply>) => {
-    if (active && data.id === active.request.id) settle(active, data);
+  loadTimer = setTimeout(() => failWorker('It took too long to load.'), LOAD_TIMEOUT_MS);
+  worker.onmessage = ({ data }: MessageEvent<BotReply | BotReady>) => {
+    if ('ready' in data) {
+      clearTimeout(loadTimer);
+      ready = true;
+      dispatch();
+    } else if (active && data.id === active.request.id) settle(active, data);
     // A late reply to a job that already timed out is ignored.
   };
   worker.onmessageerror = () => failWorker('A bot reply could not be read.');
@@ -83,18 +105,14 @@ function getWorker(): Worker | null {
   return worker;
 }
 
-/** Send the most urgent waiting job, if the worker is free. */
+/** Send the most urgent waiting job, if the worker has loaded and is free. */
 function dispatch() {
   if (active || queue.length === 0 || broken) return;
+  const target = getWorker();
+  // Still loading, or it could not be created and failWorker has settled every job.
+  if (!target || !ready) return;
   queue.sort((a, b) => a.priority - b.priority || a.request.id - b.request.id);
   const job = queue.shift()!;
-  const target = getWorker();
-  if (!target) {
-    // Creation failed and stranded jobs were settled by failWorker; this one too.
-    clearTimeout(job.timer);
-    job.giveUp();
-    return;
-  }
   active = job;
   try {
     target.postMessage(job.request);
@@ -123,17 +141,20 @@ function ask<T>(
       giveUp: () => resolve(fallback()),
       timer: setTimeout(() => {
         // A worker stuck on this job would block every later one, so replace it before
-        // settling, or the next job would be sent to the stuck worker and stranded.
-        if (active === job && worker) {
-          worker.terminate();
-          worker = null;
-        }
+        // settling, or the next job would be sent to the stuck worker and stranded. One that is
+        // still loading has no job yet, and is left to finish: starting again would never end.
+        if (active === job) stopWorker();
         settle(job, null);
       }, timeoutMs),
     };
     queue.push(job);
     dispatch();
   });
+}
+
+/** Start loading the bot before its first move, so that it is there in time. */
+export function prepare() {
+  if (!broken) getWorker();
 }
 
 /** Choose a bot's move, within two seconds or with the quick bot here. */

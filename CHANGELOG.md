@@ -20,6 +20,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Bots play at their own level on a slow connection. A bot whose scripts took
+  more than two seconds to load was stopped and started again at every move, so
+  it played at medium level, and could stay there for the rest of the game.
 - The rules text said another pair could pass a pair. It can only capture it.
 - "How to play" now covers the exact roll home, three sixes, safe start squares
   and tokens stuck on a pair, and says how much lively dice change the odds.

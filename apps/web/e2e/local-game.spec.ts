@@ -58,7 +58,7 @@ test.describe('with reduced motion', () => {
     await page.addInitScript(() => {
       const original = window.setTimeout;
       window.setTimeout = ((run: () => void, ms = 0) =>
-        original(run, ms / 20)) as typeof window.setTimeout;
+        original(run, ms < 2000 ? ms / 20 : ms)) as typeof window.setTimeout;
     });
     await page.goto('/');
     await page.getByLabel('Yellow player').selectOption('expert');
@@ -78,7 +78,7 @@ test.describe('with reduced motion', () => {
       await page.getByLabel(`${color} player`).selectOption('person');
     }
     await page.getByText('Rules', { exact: true }).first().click();
-    await page.getByLabel('Pairs move together, and nobody can pass them').check();
+    await page.getByRole('checkbox', { name: /^Pairs/ }).check();
     await page.getByRole('button', { name: 'Start game' }).click();
     await expect(page.locator('header li')).toHaveCount(4);
 
@@ -118,7 +118,7 @@ test('a team game ends with both partners winning', async ({ page }, testInfo) =
   });
   const errors = collectErrors(page);
   await page.goto('/');
-  await page.getByText('2 vs 2').click();
+  await page.getByText('2 vs 2').filter({ visible: true }).click();
   await expect(page.getByLabel('Green player')).toHaveValue('medium');
   await page.getByLabel('Name for Red').fill('Asha');
   for (const [color, name] of [['Green', 'Bela'], ['Yellow', 'Chad'], ['Blue', 'Dina']] as const) {
